@@ -25,10 +25,13 @@ The model never sees which mode is in force. A denial reads `agentegrity.denied:
 
 A policy applies to the workspace, one agent or one session. The most specific live policy wins: a session policy over its agent's, an agent's over the workspace's. When none is live, the agent uses its own `AGENTEGRITY_HOOK_MODE`.
 
-| Scope | Expiry |
+| Policy | Expiry |
 |---|---|
-| Session, weaker than `enforce` | Always expires. One hour unless you pick otherwise; at most 7 days. |
-| Session set to `enforce`, agent, workspace | Never, unless you pick one; at most 7 days. |
+| `off`, at any scope | Always expires. One hour unless you pick otherwise; at most 7 days. |
+| `observe` on a session | Always expires, on the same terms. |
+| `enforce` anywhere, `observe` on an agent or the workspace | Never, unless you pick one; at most 7 days. |
+
+So nothing stays off indefinitely: an admin who wants a longer window sets it again, with a new reason.
 
 **Inherit** clears a scope's policy, so the next broader scope decides. An agent can be given a policy before it has reported its first session.
 
