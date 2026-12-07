@@ -272,6 +272,25 @@ def denial_message(code: str) -> str:
     return f"agentegrity.denied:{code}: Agentegrity denied this tool call, so it did not run."
 
 
+ACTION_RANK = {"pass": 0, "alert": 1, "escalate": 2, "block": 3}
+
+
+def max_action(current: str, candidate: str) -> str:
+    """The more severe of two score actions."""
+    return candidate if ACTION_RANK.get(candidate, 0) > ACTION_RANK.get(current, 0) else current
+
+
+def call_action(score: IntegrityScore) -> str:
+    """The action a tool call earns: the score's, less blocks that rest on carried content alone."""
+    if not any(layer.blocks_on_carried_content() for layer in score.layer_results):
+        return score.action
+    action = "pass"
+    for layer in score.layer_results:
+        layer_action = "alert" if layer.blocks_on_carried_content() else layer.action
+        action = max_action(action, layer_action)
+    return action
+
+
 def _denial_reason(decision: dict[str, Any]) -> str | None:
     """The reason a hook decision denies a tool call, or None when it allows it."""
     output = decision.get("hookSpecificOutput", {})
@@ -1099,7 +1118,7 @@ class _BaseAdapter:
         """
         if not self._enforce:
             return {}
-        action = score.action
+        action = call_action(score)
         if action == "block":
             return self._deny_payload("block")
         if action == "escalate":
@@ -1347,10 +1366,14 @@ class _BaseAdapter:
                 "archived_tool_outputs": list(self._buffer.tool_outputs),
             },
         )
+        self.release_content()
+        return {}
+
+    def release_content(self) -> None:
+        """Forget tool results and reasoning, as compaction does; tool-call history stays."""
         self._buffer.reasoning_chain.clear()
         self._buffer.tool_outputs.clear()
         self._buffer_overflow_signaled -= {"reasoning_chain", "tool_outputs"}
-        return {}
 
     # --- Multi-agent handlers (v0.8) ---
 

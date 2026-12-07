@@ -30,6 +30,8 @@ class _Recorder(HTTPServer):
         self.received: list[tuple[str, dict, str | None]] = []
         self.status = status
         self.location: str | None = None
+        self.methods: list[str] = []
+        self.reply: bytes | None = None
 
     @property
     def base_url(self) -> str:
@@ -40,17 +42,23 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:  # noqa: N802 - stdlib naming
         length = int(self.headers.get("Content-Length", 0))
         raw = self.rfile.read(length).decode() if length else "{}"
-        self._answer(json.loads(raw))
+        self._answer("POST", json.loads(raw))
 
     def do_GET(self) -> None:  # noqa: N802 - stdlib naming
-        self._answer({})
+        self._answer("GET", {})
 
-    def _answer(self, body: dict) -> None:
+    def _answer(self, method: str, body: dict) -> None:
         self.server.received.append((self.path, body, self.headers.get("Authorization")))
+        self.server.methods.append(method)
         self.send_response(self.server.status)
         if self.server.location:
             self.send_header("Location", self.server.location)
+        if self.server.reply is not None:
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(self.server.reply)))
         self.end_headers()
+        if self.server.reply is not None:
+            self.wfile.write(self.server.reply)
 
     def log_message(self, *args: object) -> None:
         pass  # keep test output clean
@@ -150,6 +158,102 @@ async def test_rejected_token_never_raises():
         srv.shutdown()
         srv.server_close()
 
+
+
+class TestPolicyResponses:
+    """Pro answers ingest requests with the signed enforcement policy.
+
+    The exporter only hands the ``policy`` value to ``on_policy``; verifying it
+    is the hook session's job. The callback runs on the worker thread.
+    """
+
+    SIGNED = {"envelope": {"v": 1, "epoch": 3}, "signature": "ab" * 64}
+
+    @pytest.mark.asyncio
+    async def test_session_start_and_event_responses_reach_on_policy(self, server):
+        server.reply = json.dumps({"ok": True, "policy": self.SIGNED}).encode()
+        exporter = HTTPExporter(server.base_url, "t")
+        received: list[dict] = []
+        exporter.on_policy = received.append
+        await _run_session(exporter)
+        exporter.flush()
+        # /end answers nothing a running session could still apply.
+        assert received == [self.SIGNED, self.SIGNED]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "reply",
+        [b'{"ok": true, "seq": 1}', b"not json", b"[1, 2]", b'{"policy": null}', b""],
+    )
+    async def test_a_response_without_a_policy_calls_nothing(self, server, reply):
+        server.reply = reply
+        exporter = HTTPExporter(server.base_url, "t")
+        received: list[dict] = []
+        exporter.on_policy = received.append
+        await _run_session(exporter)
+        exporter.flush()
+        assert received == []
+        assert len(server.received) == 3
+
+    @pytest.mark.asyncio
+    async def test_an_error_response_is_never_a_policy(self):
+        srv = _Recorder(status=500)
+        srv.reply = json.dumps({"policy": self.SIGNED}).encode()
+        thread = threading.Thread(target=srv.serve_forever, daemon=True)
+        thread.start()
+        try:
+            exporter = HTTPExporter(srv.base_url, "t")
+            received: list[dict] = []
+            exporter.on_policy = received.append
+            await _run_session(exporter)
+            exporter.flush()
+            assert received == []
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    @pytest.mark.asyncio
+    async def test_a_failing_callback_never_stops_delivery(self, server):
+        server.reply = json.dumps({"policy": self.SIGNED}).encode()
+        exporter = HTTPExporter(server.base_url, "t")
+
+        def explode(_: dict) -> None:
+            raise RuntimeError("boom")
+
+        exporter.on_policy = explode
+        await _run_session(exporter)
+        exporter.flush()
+        assert len(server.received) == 3
+
+    @pytest.mark.asyncio
+    async def test_request_policy_gets_the_policy_endpoint_in_order(self, server):
+        server.reply = json.dumps({"policy": self.SIGNED}).encode()
+        exporter = HTTPExporter(server.base_url, "agk_live_secret")
+        received: list[dict] = []
+        exporter.on_policy = received.append
+        await exporter.on_session_start("a" * 32, "claude_code", {"agent_id": "x"})
+        exporter.request_policy("a" * 32)
+        exporter.flush()
+        assert [p for p, _, _ in server.received] == ["/sessions", f"/sessions/{'a' * 32}/policy"]
+        assert server.methods == ["POST", "GET"]
+        assert server.received[1][2] == "Bearer agk_live_secret"
+        assert received == [self.SIGNED, self.SIGNED]
+
+    def test_request_policy_after_flush_does_nothing(self, server):
+        exporter = HTTPExporter(server.base_url, "t")
+        exporter.flush()
+        exporter.request_policy("a" * 32)
+        assert server.received == []
+
+    @pytest.mark.asyncio
+    async def test_pro_unreachable_never_raises_and_calls_nothing(self):
+        exporter = HTTPExporter("http://127.0.0.1:1", "t", timeout=0.5)
+        received: list[dict] = []
+        exporter.on_policy = received.append
+        await _run_session(exporter)
+        exporter.request_policy("a" * 32)
+        exporter.flush(timeout=5)
+        assert received == []
 
 def test_from_env_requires_both_vars(monkeypatch):
     monkeypatch.delenv("AGENTEGRITY_TOKEN", raising=False)

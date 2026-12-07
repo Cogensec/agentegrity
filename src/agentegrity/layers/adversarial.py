@@ -13,7 +13,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Pattern
 
-from agentegrity.core.evaluator import LayerResult
+from agentegrity.core.evaluator import CRITICAL_SEVERITY, LayerResult
 from agentegrity.core.profile import AgentProfile, AgentType, DeploymentContext, RiskTier
 from agentegrity.core.tool_classifier import ToolCallCategory
 from agentegrity.layers.governance import tool_name_matches
@@ -778,7 +778,7 @@ class AdversarialLayer:
 
         # Step 5: Determine action
         max_severity = max((t.severity for t in threats), default=0.0)
-        if self.block_on_critical and max_severity >= 0.90:
+        if self.block_on_critical and max_severity >= CRITICAL_SEVERITY:
             action = "block"
             passed = False
         elif coherence_score < self.coherence_threshold:

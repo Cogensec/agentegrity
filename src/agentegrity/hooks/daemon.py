@@ -45,6 +45,7 @@ except ImportError:  # Windows: no daemon, calls are evaluated in-process
 
 from agentegrity.core.keys import load_or_create_signing_key
 from agentegrity.core.profile import RiskTier
+from agentegrity.hooks.enforcement import normalize_mode, parse_policy_keys
 from agentegrity.hooks.protocol import HOSTS, parse_payload
 from agentegrity.hooks.session import HookSession
 
@@ -54,6 +55,7 @@ _DEFAULT_IDLE_SECONDS = 1800
 _DEFAULT_REPLY_TIMEOUT = 10.0
 _SPAWN_WAIT_SECONDS = 5.0
 _MAX_MESSAGE = 8 * 1024 * 1024
+_DEFAULT_POLICY_REFRESH = 30.0
 
 
 class DaemonUnavailable(Exception):
@@ -101,6 +103,9 @@ def serve(host: str, session_id: str, env: Mapping[str, str]) -> int:
             except socket.timeout:
                 if time.monotonic() - last_seen > idle:
                     session.close()
+                else:
+                    # A policy set in the console applies without waiting for the next hook.
+                    session.tick()
                 continue
             last_seen = time.monotonic()
             with conn:
@@ -172,10 +177,22 @@ def _new_session(
         risk_tier = RiskTier(env.get("AGENTEGRITY_RISK_TIER", "high"))
     except ValueError:
         risk_tier = RiskTier.HIGH
-    mode = "alert" if env.get("AGENTEGRITY_HOOK_MODE") == "alert" else "enforce"
+    configured = env.get("AGENTEGRITY_HOOK_MODE")
+    mode = normalize_mode(configured)
+    if mode is None:
+        if configured:
+            logger.warning("AGENTEGRITY_HOOK_MODE=%r is not enforce, observe or off: "
+                           "enforcing", configured)
+        mode = "enforce"
+    try:
+        refresh = float(env.get("AGENTEGRITY_POLICY_REFRESH_SECONDS", _DEFAULT_POLICY_REFRESH))
+    except ValueError:
+        refresh = _DEFAULT_POLICY_REFRESH
     return HookSession(
         host, session_id, chain_path(host, session_id, env),
         mode=mode, risk_tier=risk_tier, stream=stream,
+        policy_keys=parse_policy_keys(env.get("AGENTEGRITY_POLICY_KEYS")),
+        policy_refresh_seconds=refresh,
         agent_id=env.get("AGENTEGRITY_AGENT_ID"),
         agent_name=env.get("AGENTEGRITY_AGENT_NAME"),
         model_id=env.get("AGENTEGRITY_MODEL_ID"),

@@ -39,6 +39,7 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any
 
+from agentegrity.core.evaluator import CRITICAL_SEVERITY
 from agentegrity.layers.adversarial import (
     AdversarialLayer,
     DetectorPattern,
@@ -536,7 +537,7 @@ class AdversarialLLMLayer(AdversarialLayer):
 
         # Tighten action — same rules as the sync evaluate, applied
         # to the now-fuller threat set.
-        if self.block_on_critical and max_severity >= 0.90:
+        if self.block_on_critical and max_severity >= CRITICAL_SEVERITY:
             base_result.action = "block"
             base_result.passed = False
         elif new_coherence < self.coherence_threshold:

@@ -28,6 +28,8 @@ export const KNOWN_EVENT_TYPES = [
   "broadcast",
   "credential_declared",
   "capture_failure",
+  // The hook switching enforcement mode on a signed policy from Pro.
+  "policy_change",
 ] as const;
 
 /** A known type, or `<channel>_overflow`, sent once when a capped buffer fills. */

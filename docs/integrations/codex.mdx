@@ -51,7 +51,7 @@ Codex reads the same environment variables as Claude Code. `AGENTEGRITY_AGENT_ID
 
 | Variable | Default | Effect |
 |---|---|---|
-| `AGENTEGRITY_HOOK_MODE` | `enforce` | `alert` records verdicts in the chain but never denies. Any other value means `enforce`. |
+| `AGENTEGRITY_HOOK_MODE` | `enforce` | `observe` records verdicts in the chain but never denies; `alert` is its older name and still works. `off` evaluates nothing. Any other value logs a warning and means `enforce`. A console policy can override it; see [Remote enforcement](/integrations/claude-code#remote-enforcement). |
 | `AGENTEGRITY_SANDBOXED` | unset | `1` or `true` declares that Codex's commands run in a sandbox, which turns off GOV-002 and stops the denials of inline code described above. Set it when Codex's own sandbox is on. |
 | `AGENTEGRITY_HOOK_DISABLED` | unset | `1` disables the hook entirely. |
 | `AGENTEGRITY_RISK_TIER` | `high` | Profile risk tier for governance gating: `low`, `medium`, `high` or `critical`. An invalid value falls back to `high`. |
@@ -93,7 +93,7 @@ The hook never breaks a session. When it cannot reach a verdict it prints nothin
 | No daemon: Windows (no Unix sockets), a runtime directory that is not private to your user, or a daemon that does not come up within 5 seconds | Each call is evaluated in-process from the persisted chain. Single-call rules enforce; cross-call rules (GOV-005 across calls) and streaming do not. |
 | The daemon does not answer within `AGENTEGRITY_HOOK_TIMEOUT` | The hook prints nothing. |
 | `python3` cannot import `agentegrity`, or it is older than 0.11.0 | The plugin prints a system message that the action was not checked, and the action goes through. |
-| `alert` mode | Every verdict is recorded in the chain; nothing is denied. |
+| `observe` mode | Every verdict is recorded in the chain; nothing is denied. |
 | A chain file is corrupt | It is moved aside to `<session>.chain.json.corrupt` and a new chain starts. |
 
 ## Limits

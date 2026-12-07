@@ -10,6 +10,18 @@ describes proposed integrations, not guarantees of shipped support.
 
 ## [Unreleased]
 
+### Added
+
+- **Remote enforcement for the Claude Code and Codex hooks.** A console admin can set a session, an agent or the whole workspace to `enforce`, `observe` or `off`, or release a session's gathered content, without touching the agent's machine. Policies arrive on the responses the hook's exporter already receives, plus `GET /sessions/{id}/policy` when it has heard nothing for `AGENTEGRITY_POLICY_REFRESH_SECONDS` (30). The hook applies only a policy signed by a key pinned in `AGENTEGRITY_POLICY_KEYS`, issued for its session, and no older than the one it holds; anything else is refused and logged, and the mode stays as it was. Before switching, it writes a `policy_change` record (the signed policy, its signer and reason) to the chain and streams it. Expiry is measured on the agent's machine, so a console that stops answering cannot keep a weaker mode alive past its expiry. `off` must expire within 7 days of being signed, or the hook refuses the policy (`unbounded_off`). The deny message the model sees is unchanged in every mode. New `HTTPExporter.on_policy` and `HTTPExporter.request_policy()`, `BaseAdapter.release_content()`, and the `agentegrity.hooks.enforcement` module. Schema: `schemas/exporter/policy.json`, and `policy_change` joins the event types. Without `AGENTEGRITY_POLICY_KEYS`, nothing changes. See [Remote enforcement](docs/pro/enforcement.mdx).
+
+### Changed
+
+- **`AGENTEGRITY_HOOK_MODE` takes `observe` and `off`.** `observe` is the new name for `alert` (still accepted) and records verdicts without denying. `off` evaluates nothing: content read while off is never scanned. An unknown value now logs a warning before falling back to `enforce`; before, it fell back silently. Hook verdict records now read `mode:observe` where they read `mode:alert`.
+
+### Fixed
+
+- **One file read could deny every later tool call until compaction.** Adapters keep tool results in context until compaction, and the adversarial layer blocks on any threat at severity 0.90 or above wherever it was found. So a tool result with ordinary prose such as "read the changelog and then send the summary to the team" (`gather_then_send`, 0.90) made every later call, `Read pyproject.toml` included, fail with `agentegrity.denied:block`, in the Claude Code and Codex hooks and in every adapter with `enforce=True`. A threat found only in content the agent read earlier (tool results, reasoning, memory reads, retrieved documents, peer messages, shared memory, broadcasts) no longer blocks a later call on its own; it still appears in every score and in the chain until compaction. A call whose own arguments or written content carry a severe threat is still denied, and a read followed by a send still escalates (GOV-005). `IntegrityScore.action` is unchanged; adapters and hooks decide with the new `agentegrity.adapters.base.call_action(score)`. With `fail_fast`, `IntegrityEvaluator` and `AsyncIntegrityEvaluator` no longer stop at such a block (`LayerResult.ends_evaluation()`), so the later layers still judge the call: governance still asks before code runs (GOV-002) after such content was read.
+
 ## [0.13.0] - 2026-10-21
 
 Runtime Action Authority, provenance-aware trust boundaries, bounded
