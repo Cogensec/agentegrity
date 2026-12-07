@@ -89,7 +89,7 @@ All variables are optional and shared with the [Codex plugin](/integrations/code
 
 | Variable | Default | Effect |
 |---|---|---|
-| `AGENTEGRITY_HOOK_MODE` | `enforce` | `alert` records verdicts in the chain but never denies or asks. Any other value means `enforce`. |
+| `AGENTEGRITY_HOOK_MODE` | `enforce` | `enforce` denies or asks on a verdict. `observe` records every verdict in the chain but never denies or asks; `alert` is its older name and still works. `off` evaluates nothing. Any other value logs a warning and means `enforce`. A console policy can override it for a session; see [Remote enforcement](#remote-enforcement). |
 | `AGENTEGRITY_HOOK_DISABLED` | unset | `1` disables the hook entirely. |
 | `AGENTEGRITY_SANDBOXED` | unset | `1` or `true` declares that the agent's commands run in a sandbox, which turns off GOV-002, the approval for code the agent writes and runs (`python -c`, `node -e`, a heredoc into an interpreter). |
 | `AGENTEGRITY_RISK_TIER` | `high` | Profile risk tier for governance gating: `low`, `medium`, `high` or `critical`. An invalid value falls back to `high`. |
@@ -102,6 +102,8 @@ All variables are optional and shared with the [Codex plugin](/integrations/code
 | `AGENTEGRITY_MODEL_ID` | unset | Model reported on the agent profile. This is the configured model; a mid-session model switch is not tracked. |
 | `AGENTEGRITY_TOKEN` | unset | Ingest token. Streaming starts when this and a URL are both set. |
 | `AGENTEGRITY_EXPORTER_URL` | unset | Console origin to stream to. `AGENTEGRITY_URL` is accepted as an alias. |
+| `AGENTEGRITY_POLICY_KEYS` | unset | Comma-separated hex Ed25519 public keys the console signs enforcement policies with. Unset, the hook ignores every remote policy. Needs the `[crypto]` extra. |
+| `AGENTEGRITY_POLICY_REFRESH_SECONDS` | `30` | Seconds without a policy from the console before the hook asks for one. |
 
 An agent id that is not safe as a file name keeps its drift baseline in memory for that session only.
 
@@ -126,6 +128,26 @@ agentegrity pro --ingest-token agk_live_... --url https://your-console.example.c
 
 Events carry full content, including prompts and tool arguments. The session summary lists every attached sink under `exporters`. Only the daemon streams: when the runtime falls back to in-process evaluation (below), nothing is sent. See [Agentegrity Pro](/exporters/agentegrity-pro) and [Data flows](/security/data-flows).
 
+## Remote enforcement
+
+A console admin can change how the hook acts for the whole workspace, one agent or one session, without touching your machine. The hook accepts a change only when it is signed by a key you pinned:
+
+```bash
+export AGENTEGRITY_POLICY_KEYS=$(curl -s https://your-console.example.com/api/enforcement/public-key | jq -r .public_key_hex)
+```
+
+Fetch the key once and keep it in your configuration. Fetching it on every start trusts whoever answers that request.
+
+The policy rides on the responses to the events the hook already streams, so remote enforcement needs streaming on. The hook applies the most specific live policy on its next call. Before it switches, it writes a `policy_change` record to the chain and streams it, so the console shows which mode the agent actually runs. Any verdict the model sees still reads `agentegrity.denied:<code>`; the mode, its scope and its reason never reach the model.
+
+The hook refuses a policy that is unsigned, signed by a key you did not pin, issued for another session, of a version it does not know, or older than the one it holds. A refusal is logged and changes nothing. An admin can also release a session: the hook drops the tool output and reasoning it has gathered so far, once, so an earlier finding stops blocking later calls. The mode stays as it is.
+
+<Warning>
+`off` means nothing is evaluated. A file read while the session is off is never scanned, so it cannot inform a verdict after the session returns to `enforce`. Prefer `observe` to diagnose a false positive.
+</Warning>
+
+Remote enforcement does not defend against the agent itself. An agent that can edit its own hook configuration or environment can already turn the hook off. What the signature stops is anyone holding only an ingest token, or a copy of an earlier policy, from weakening it. See [Remote enforcement](/pro/enforcement) for the console side.
+
 ## Failure semantics
 
 The hook never breaks a session. When it cannot reach a verdict it prints nothing, which leaves the decision to Claude Code's permission flow.
@@ -135,7 +157,10 @@ The hook never breaks a session. When it cannot reach a verdict it prints nothin
 | The daemon cannot run: no Unix sockets (Windows), the runtime directory (`agentegrity-<uid>` under `$XDG_RUNTIME_DIR` or the temp directory) is not private to your user, or the daemon does not come up within 5 seconds | Each call is evaluated in-process from the persisted chain. Single-call rules still enforce; cross-call rules (GOV-005 across calls) and streaming are lost. |
 | The daemon is up but does not answer within `AGENTEGRITY_HOOK_TIMEOUT` | The hook prints nothing and Claude Code's permission flow decides. |
 | `python3` cannot import `agentegrity`, or it is older than 0.11.0 | The plugin's fallback prints a system message that the action was not checked, and the action goes through. |
-| `alert` mode | Every verdict is recorded in the chain; nothing is denied or asked. |
+| `observe` mode | Every verdict is recorded in the chain; nothing is denied or asked. |
+| `off` mode | Nothing is evaluated, recorded or streamed except the mode change itself. The hook still asks the console for its policy every `AGENTEGRITY_POLICY_REFRESH_SECONDS`, so an admin can turn it back on. |
+| The console stops answering mid-session | The last policy the hook accepted stays in force until it expires, measured on this machine. Then the next broader live policy applies, and with none left, `AGENTEGRITY_HOOK_MODE`. |
+| A policy fails verification | It is refused and logged; the mode does not change. |
 | A chain file is corrupt | It is moved aside to `<session>.chain.json.corrupt` and a new chain starts. |
 
 ## Migrating from 0.1
