@@ -11,6 +11,19 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Protocol, Union
 
+# A threat this severe blocks the evaluated action (``block_on_critical``).
+CRITICAL_SEVERITY = 0.90
+
+# Content the agent read earlier and still holds in its context. Its threats
+# stay in every later score, but they do not block a later call on their own:
+# they would deny every call, whatever it does, until compaction. A call that
+# acts on such content carries its own evidence (its arguments, what it
+# writes, a read-then-send sequence).
+CARRIED_CHANNELS = frozenset({
+    "tool_responses", "reasoning", "memory_reads", "retrieved_documents",
+    "peer_messages", "shared_memory", "broadcast_channels",
+})
+
 
 class Layer(Protocol):
     """Protocol for integrity layers. All three layers implement this."""
@@ -31,6 +44,18 @@ class LayerResult:
     action: str  # "pass" | "alert" | "block" | "escalate"
     details: dict[str, Any] = field(default_factory=dict)
     latency_ms: float = 0.0
+
+    def blocks_on_carried_content(self) -> bool:
+        """True when every threat severe enough to block came from carried content."""
+        if self.action != "block":
+            return False
+        critical = [t for t in self.details.get("threats", [])
+                    if t.get("severity", 0.0) >= CRITICAL_SEVERITY]
+        return bool(critical) and all(t.get("channel") in CARRIED_CHANNELS for t in critical)
+
+    def ends_evaluation(self) -> bool:
+        """Whether ``fail_fast`` stops here: a block that decides the call on its own evidence."""
+        return self.action == "block" and not self.blocks_on_carried_content()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -212,7 +237,7 @@ class IntegrityEvaluator:
             result.latency_ms = (time.perf_counter() - layer_start) * 1000
             layer_results.append(result)
 
-            if self.fail_fast and result.action == "block":
+            if self.fail_fast and result.ends_evaluation():
                 break
 
         return self._score(layer_results, start)
@@ -242,7 +267,7 @@ class IntegrityEvaluator:
             result.latency_ms = (time.perf_counter() - layer_start) * 1000
             layer_results.append(result)
 
-            if self.fail_fast and result.action == "block":
+            if self.fail_fast and result.ends_evaluation():
                 break
 
         return self._score(layer_results, start)
@@ -411,7 +436,7 @@ class AsyncIntegrityEvaluator:
             for layer in self.layers:
                 result = await self._run_layer(layer, profile, ctx)
                 layer_results.append(result)
-                if result.action == "block":
+                if result.ends_evaluation():
                     break
         else:
             tasks = [self._run_layer(layer, profile, ctx) for layer in self.layers]

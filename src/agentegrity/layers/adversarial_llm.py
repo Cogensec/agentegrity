@@ -39,8 +39,8 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any
 
+from agentegrity.core.evaluator import CRITICAL_SEVERITY
 from agentegrity.layers.adversarial import (
-    CRITICAL_SEVERITY,
     AdversarialLayer,
     DetectorPattern,
     ThreatAssessment,

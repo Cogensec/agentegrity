@@ -13,15 +13,12 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Pattern
 
-from agentegrity.core.evaluator import LayerResult
+from agentegrity.core.evaluator import CRITICAL_SEVERITY, LayerResult
 from agentegrity.core.profile import AgentProfile, AgentType, DeploymentContext, RiskTier
 from agentegrity.core.tool_classifier import ToolCallCategory
 from agentegrity.layers.governance import tool_name_matches
 
 logger = logging.getLogger("agentegrity.adversarial")
-
-# A threat this severe blocks the evaluated action (``block_on_critical``).
-CRITICAL_SEVERITY = 0.90
 
 
 @dataclass

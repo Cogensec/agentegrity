@@ -53,13 +53,12 @@ from agentegrity.core.decision import (
     RejectedAlternative,
     build_decision_record,
 )
-from agentegrity.core.evaluator import IntegrityEvaluator, IntegrityScore, LayerResult
+from agentegrity.core.evaluator import IntegrityEvaluator, IntegrityScore
 from agentegrity.core.monitor import IntegrityViolationError
 from agentegrity.core.profile import AgentProfile
 from agentegrity.core.tool_classifier import classify_tool_call
 from agentegrity.core.trust_boundaries import ActionProvenance
 from agentegrity.core.usage import TokenUsage, UsageLedger
-from agentegrity.layers.adversarial import CRITICAL_SEVERITY
 from agentegrity.layers.cortical import CorticalLayer
 from agentegrity.layers.recovery import RecoveryLayer
 
@@ -275,16 +274,6 @@ def denial_message(code: str) -> str:
 
 ACTION_RANK = {"pass": 0, "alert": 1, "escalate": 2, "block": 3}
 
-# Content the agent read earlier and still holds in its context. Its threats
-# stay in every later score, but they do not block a later call on their own:
-# they would deny every call, whatever it does, until compaction. A call that
-# acts on such content carries its own evidence (its arguments, what it
-# writes, a read-then-send sequence).
-CARRIED_CHANNELS = frozenset({
-    "tool_responses", "reasoning", "memory_reads", "retrieved_documents",
-    "peer_messages", "shared_memory", "broadcast_channels",
-})
-
 
 def max_action(current: str, candidate: str) -> str:
     """The more severe of two score actions."""
@@ -293,22 +282,13 @@ def max_action(current: str, candidate: str) -> str:
 
 def call_action(score: IntegrityScore) -> str:
     """The action a tool call earns: the score's, less blocks that rest on carried content alone."""
-    if not any(_blocks_on_carried_content(layer) for layer in score.layer_results):
+    if not any(layer.blocks_on_carried_content() for layer in score.layer_results):
         return score.action
     action = "pass"
     for layer in score.layer_results:
-        layer_action = "alert" if _blocks_on_carried_content(layer) else layer.action
+        layer_action = "alert" if layer.blocks_on_carried_content() else layer.action
         action = max_action(action, layer_action)
     return action
-
-
-def _blocks_on_carried_content(layer: LayerResult) -> bool:
-    """True when every threat severe enough to block came from carried content."""
-    if layer.action != "block":
-        return False
-    critical = [t for t in layer.details.get("threats", [])
-                if t.get("severity", 0.0) >= CRITICAL_SEVERITY]
-    return bool(critical) and all(t.get("channel") in CARRIED_CHANNELS for t in critical)
 
 
 def _denial_reason(decision: dict[str, Any]) -> str | None:

@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from agentegrity.adapters.base import denial_message
 from agentegrity.adapters.claude import ClaudeAdapter
 from agentegrity.core.profile import AgentProfile
 
@@ -59,6 +60,19 @@ async def test_a_call_carrying_a_severe_threat_itself_is_still_denied() -> None:
         "pre_tool_use", {"tool_name": "Bash", "tool_input": {"command": command}}
     )
     assert _denied(decision)
+
+
+@pytest.mark.asyncio
+async def test_carried_content_does_not_skip_the_later_layers() -> None:
+    """Governance still decides a call when earlier content blocked the adversarial layer."""
+    run_code = {"tool_name": "Bash", "tool_input": {"command": 'python -c "print(1)"'}}
+    clean = ClaudeAdapter(profile=AgentProfile.default(), enforce=True)
+    expected = await clean.on_event("pre_tool_use", run_code)
+    assert expected["hookSpecificOutput"]["permissionDecisionReason"] == denial_message("escalate")
+
+    adapter = ClaudeAdapter(profile=AgentProfile.default(), enforce=True)
+    await adapter.on_event("post_tool_use", {"tool_name": "Read", "tool_response": SEVERE_CONTENT})
+    assert await adapter.on_event("pre_tool_use", run_code) == expected
 
 
 @pytest.mark.asyncio
