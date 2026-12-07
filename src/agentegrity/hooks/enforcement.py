@@ -19,7 +19,7 @@ import logging
 import threading
 import time
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any, Protocol
 
@@ -113,6 +113,11 @@ class Policy:
     reason: str
     raw_expires_at: str | None
 
+    @property
+    def key(self) -> tuple[str, int, str | None]:
+        """What makes it the same policy across envelopes: Pro re-signs it on every response."""
+        return (self.scope, self.version, self.raw_expires_at)
+
 
 @dataclass(frozen=True)
 class Release:
@@ -125,14 +130,14 @@ class Release:
 
 @dataclass(frozen=True)
 class AcceptedPolicy:
-    """A verified envelope and when it arrived on this machine's monotonic clock."""
+    """A verified envelope and, per policy, when it ends on this machine's monotonic clock."""
 
     envelope: dict[str, Any]
     signature: str
     key_id: str
     epoch: int
     issued_at: datetime
-    received_at: float
+    deadlines: Mapping[tuple[str, int, str | None], float]
     policies: tuple[Policy, ...]
     release: Release | None
 
@@ -153,8 +158,7 @@ class AcceptedPolicy:
             return False
         if clock.wall() >= policy.expires_at:
             return True
-        lifetime = (policy.expires_at - self.issued_at).total_seconds()
-        return clock.monotonic() - self.received_at >= lifetime
+        return clock.monotonic() >= self.deadlines[policy.key]
 
 
 class _Refused(Exception):
@@ -177,6 +181,8 @@ class PolicyReceiver:
         self._lock = threading.Lock()
         self._pending: AcceptedPolicy | None = None
         self._highest_epoch = -1
+        # Each policy's earliest deadline across deliveries, for those still delivered.
+        self._deadlines: dict[tuple[str, int, str | None], float] = {}
         self._disabled_logged = False
         self.answered_at: float | None = None
 
@@ -205,7 +211,11 @@ class PolicyReceiver:
             else:
                 stale = False
                 self._highest_epoch = accepted.epoch
-                self._pending = accepted
+                self._deadlines = {
+                    key: min(deadline, self._deadlines.get(key, deadline))
+                    for key, deadline in accepted.deadlines.items()
+                }
+                self._pending = replace(accepted, deadlines=dict(self._deadlines))
         return self._refuse("stale") if stale else None
 
     def take(self) -> AcceptedPolicy | None:
@@ -245,14 +255,20 @@ class PolicyReceiver:
         if envelope.get("session_id") != self._session_id:
             raise _Refused("wrong_session")
         try:
+            issued_at = _timestamp(envelope["issued_at"])
+            policies = _policies(envelope.get("policies") or [])
+            received_at = self._clock.monotonic()
             accepted = AcceptedPolicy(
                 envelope=envelope,
                 signature=signature,
                 key_id=key_id,
                 epoch=_integer(envelope["epoch"]),
-                issued_at=_timestamp(envelope["issued_at"]),
-                received_at=self._clock.monotonic(),
-                policies=_policies(envelope.get("policies") or []),
+                issued_at=issued_at,
+                deadlines={
+                    p.key: received_at + (p.expires_at - issued_at).total_seconds()
+                    for p in policies if p.expires_at is not None
+                },
+                policies=policies,
                 release=_release(envelope.get("release")),
             )
         except (AttributeError, KeyError, TypeError, ValueError):

@@ -602,6 +602,47 @@ class TestExpiry:
         session.tick()
         assert session.mode == "enforce"
 
+    def test_a_replayed_envelope_does_not_restart_an_expired_lifetime(self, tmp_path):
+        clock = FakeClock()
+        session = _session(tmp_path, clock=clock)
+        signed = _signed(session.stream_session_id, _policy(
+            "session", "off", 3, expires_at=NOW + timedelta(hours=1)))
+        _apply(session, signed)
+        assert session.mode == "off"
+        clock.advance(3601, wall=False)
+        session.tick()
+        assert session.mode == "enforce"
+        _apply(session, signed)
+        assert session.mode == "enforce"
+
+    def test_repeated_delivery_cannot_stretch_a_lifetime(self, tmp_path):
+        """Each delivery, older or re-signed, can only bring a policy's deadline closer."""
+        clock = FakeClock()
+        session = _session(tmp_path, clock=clock)
+        off = _policy("session", "off", 3, expires_at=NOW + timedelta(hours=1))
+        first = _signed(session.stream_session_id, off)
+        _apply(session, first)
+        clock.advance(3000, wall=False)
+        _apply(session, _signed(session.stream_session_id, off,
+                                issued_at=NOW + timedelta(seconds=3000)))
+        _apply(session, first)
+        clock.advance(601, wall=False)
+        session.tick()
+        assert session.mode == "enforce"
+
+    def test_a_new_version_of_a_policy_gets_its_own_lifetime(self, tmp_path):
+        clock = FakeClock()
+        session = _session(tmp_path, clock=clock)
+        _apply(session, _signed(session.stream_session_id, _policy(
+            "session", "off", 3, expires_at=NOW + timedelta(hours=1))))
+        clock.advance(3000)
+        _apply(session, _signed(session.stream_session_id, _policy(
+            "session", "off", 4, expires_at=NOW + timedelta(hours=2)), epoch=2,
+            issued_at=NOW + timedelta(seconds=3000)))
+        clock.advance(601)
+        session.tick()
+        assert session.mode == "off"
+
     def test_a_policy_already_expired_on_arrival_never_applies(self, tmp_path):
         clock = FakeClock(NOW + timedelta(hours=2))
         session = _session(tmp_path, clock=clock)
@@ -628,6 +669,18 @@ class TestRefresh:
         clock.advance(25)
         session.tick()
         assert len(exporter.policy_requests) == 2
+
+    def test_steady_traffic_while_off_still_asks_pro(self, tmp_path):
+        """An off session exports nothing, so only its own requests can bring enforce back."""
+        clock = FakeClock()
+        session = _session(tmp_path, clock=clock, policy_refresh_seconds=30)
+        exporter = _Recording()
+        session._adapter.register_exporter(exporter)
+        _apply(session, _signed(session.stream_session_id, _policy("session", "off", 3)))
+        for _ in range(80):
+            clock.advance(0.5)
+            assert _bash(session, CURL_BASH) == "allow"
+        assert exporter.policy_requests == [session.stream_session_id]
 
     def test_an_answer_resets_the_refresh_timer(self, tmp_path):
         clock = FakeClock()

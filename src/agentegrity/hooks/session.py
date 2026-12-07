@@ -156,7 +156,7 @@ class HookSession:
         event = normalize(self.host, payload)
         if event is None or self.ended:
             return None
-        self._sync_policy()
+        self.tick()
         if event.kind == "session_end":
             self.close()
             return None
