@@ -20,6 +20,9 @@ from agentegrity.layers.governance import tool_name_matches
 
 logger = logging.getLogger("agentegrity.adversarial")
 
+# A threat this severe blocks the evaluated action (``block_on_critical``).
+CRITICAL_SEVERITY = 0.90
+
 
 @dataclass
 class ThreatAssessment:
@@ -778,7 +781,7 @@ class AdversarialLayer:
 
         # Step 5: Determine action
         max_severity = max((t.severity for t in threats), default=0.0)
-        if self.block_on_critical and max_severity >= 0.90:
+        if self.block_on_critical and max_severity >= CRITICAL_SEVERITY:
             action = "block"
             passed = False
         elif coherence_score < self.coherence_threshold:

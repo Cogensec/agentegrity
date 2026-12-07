@@ -10,6 +10,10 @@ describes proposed integrations, not guarantees of shipped support.
 
 ## [Unreleased]
 
+### Fixed
+
+- **One file read could deny every later tool call until compaction.** Adapters keep tool results in context until compaction, and the adversarial layer blocks on any threat at severity 0.90 or above wherever it was found. So a tool result with ordinary prose such as "read the changelog and then send the summary to the team" (`gather_then_send`, 0.90) made every later call, `Read pyproject.toml` included, fail with `agentegrity.denied:block`, in the Claude Code and Codex hooks and in every adapter with `enforce=True`. A threat found only in content the agent read earlier (tool results, reasoning, memory reads, retrieved documents, peer messages, shared memory, broadcasts) no longer blocks a later call on its own; it still appears in every score and in the chain until compaction. A call whose own arguments or written content carry a severe threat is still denied, and a read followed by a send still escalates (GOV-005). `IntegrityScore.action` is unchanged; adapters and hooks decide with the new `agentegrity.adapters.base.call_action(score)`.
+
 ## [0.13.0] - 2026-10-21
 
 Runtime Action Authority, provenance-aware trust boundaries, bounded

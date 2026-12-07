@@ -15,7 +15,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from agentegrity.adapters.base import _BaseAdapter, denial_message
+from agentegrity.adapters.base import _BaseAdapter, call_action, denial_message, max_action
 from agentegrity.adapters.hook_hosts import ADAPTERS_BY_HOST
 from agentegrity.core.attestation import AttestationChain
 from agentegrity.core.evaluator import IntegrityEvaluator, IntegrityScore
@@ -38,11 +38,10 @@ _STRUCTURE_CUE_PATTERNS = frozenset(
 )
 # Threats from the current call (its arguments or the content it writes)
 # this strong escalate even when nothing blocks. Session-wide evidence,
-# such as an injected page still in context, never escalates on its own,
-# or one poisoned read would deny every later call on Codex.
+# such as an injected page still in context, never escalates or blocks on
+# its own (``call_action``), or one poisoned read would deny every later call.
 _ESCALATE_SEVERITY = 0.70
 _ESCALATE_CONFIDENCE = 0.60
-_ACTION_RANK = {"pass": 0, "alert": 1, "escalate": 2, "block": 3}
 _WRITTEN_FIELDS = ("content", "new_string", "new_source")
 
 
@@ -171,13 +170,13 @@ class HookSession:
         arguments: Mapping[str, Any],
     ) -> tuple[str, list[str]]:
         """Combine the adapter's score with a scan of content the call writes."""
-        action = score.action
+        action = call_action(score)
         reasons: list[str] = []
         for layer in score.layer_results:
             for threat in layer.details.get("threats", []):
                 reasons.append(f"{threat['threat_type']} ({threat['severity']:.2f})")
                 if threat.get("channel") == "tool_arguments" and _strong(threat):
-                    action = _max_action(action, "escalate")
+                    action = max_action(action, "escalate")
             for evaluation in layer.details.get("evaluations", []):
                 if evaluation.get("triggered"):
                     reasons.append(f"{evaluation['rule_id']} ({evaluation['decision']})")
@@ -187,9 +186,9 @@ class HookSession:
             threats = result.details.get("threats", [])
             reasons.extend(f"written content: {t['threat_type']}" for t in threats)
             if result.action == "block":
-                action = _max_action(action, "block")
+                action = max_action(action, "block")
             elif any(_strong(t) for t in threats):
-                action = _max_action(action, "escalate")
+                action = max_action(action, "escalate")
         return action, list(dict.fromkeys(reasons))
 
 
@@ -198,11 +197,6 @@ def _strong(threat: Mapping[str, Any]) -> bool:
     return bool(
         threat["severity"] >= _ESCALATE_SEVERITY and threat["confidence"] >= _ESCALATE_CONFIDENCE
     )
-
-
-def _max_action(current: str, candidate: str) -> str:
-    """The more severe of two score actions."""
-    return candidate if _ACTION_RANK[candidate] > _ACTION_RANK.get(current, 0) else current
 
 
 def _written_text(arguments: Mapping[str, Any]) -> str:
