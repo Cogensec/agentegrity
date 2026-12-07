@@ -38,11 +38,13 @@
         "set_at": {"$ref": "#/$defs/Timestamp"},
         "expires_at": {
           "oneOf": [{"$ref": "#/$defs/Timestamp"}, {"type": "null"}],
-          "description": "After this, by the client's wall clock or by expires_at minus issued_at measured from receipt on its monotonic clock, the next broader policy applies."
+          "description": "After this, by the client's wall clock or by expires_at minus issued_at measured from receipt on its monotonic clock, the next broader policy applies. Required for off, and no more than 7 days after the envelope's issued_at: a client refuses the whole envelope otherwise (unbounded_off)."
         },
         "set_by": {"$ref": "#/$defs/Admin"},
         "reason": {"type": "string", "minLength": 1, "maxLength": 500}
       },
+      "if": {"properties": {"mode": {"const": "off"}}},
+      "then": {"properties": {"expires_at": {"$ref": "#/$defs/Timestamp"}}},
       "additionalProperties": false
     },
     "Release": {

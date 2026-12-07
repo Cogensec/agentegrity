@@ -140,7 +140,7 @@ Fetch the key once and keep it in your configuration. Fetching it on every start
 
 The policy rides on the responses to the events the hook already streams, so remote enforcement needs streaming on. The hook applies the most specific live policy on its next call. Before it switches, it writes a `policy_change` record to the chain and streams it, so the console shows which mode the agent actually runs. Any verdict the model sees still reads `agentegrity.denied:<code>`; the mode, its scope and its reason never reach the model.
 
-The hook refuses a policy that is unsigned, signed by a key you did not pin, issued for another session, of a version it does not know, or older than the one it holds. A refusal is logged and changes nothing. An admin can also release a session: the hook drops the tool output and reasoning it has gathered so far, once, so an earlier finding stops blocking later calls. The mode stays as it is.
+The hook refuses a policy that is unsigned, signed by a key you did not pin, issued for another session, of a version it does not know, or older than the one it holds. It also refuses `off` that does not expire within 7 days of being signed, so even a faulty console cannot switch the hook off indefinitely. A refusal is logged and changes nothing. An admin can also release a session: the hook drops the tool output and reasoning it has gathered so far, once, so an earlier finding stops blocking later calls. The mode stays as it is.
 
 <Warning>
 `off` means nothing is evaluated. A file read while the session is off is never scanned, so it cannot inform a verdict after the session returns to `enforce`. Prefer `observe` to diagnose a false positive.

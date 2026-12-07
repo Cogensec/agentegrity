@@ -20,7 +20,7 @@ import threading
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Protocol
 
 try:
@@ -39,6 +39,8 @@ ENVELOPE_TYPE = "agentegrity.enforcement_policy"
 ENVELOPE_VERSION = 1
 # Domain separation: a policy signature never passes as another document's.
 SIGNING_PREFIX = b"agentegrity.enforcement_policy.v1\n"
+# Off must end on its own, within this long of the envelope being signed.
+MAX_OFF = timedelta(days=7)
 _MODE_SYNONYMS = {"alert": "observe"}
 
 
@@ -217,7 +219,7 @@ class PolicyReceiver:
         return reason
 
     def _verify(self, signed: Any) -> AcceptedPolicy:
-        """Check shape, key, signature, document type and session, in that order."""
+        """Check shape, key, signature, document type, session and off's expiry, in that order."""
         if not isinstance(signed, Mapping):
             raise _Refused("malformed")
         envelope, signature = signed.get("envelope"), signed.get("signature")
@@ -243,7 +245,7 @@ class PolicyReceiver:
         if envelope.get("session_id") != self._session_id:
             raise _Refused("wrong_session")
         try:
-            return AcceptedPolicy(
+            accepted = AcceptedPolicy(
                 envelope=envelope,
                 signature=signature,
                 key_id=key_id,
@@ -255,6 +257,9 @@ class PolicyReceiver:
             )
         except (AttributeError, KeyError, TypeError, ValueError):
             raise _Refused("malformed") from None
+        if any(_unbounded_off(policy, accepted.issued_at) for policy in accepted.policies):
+            raise _Refused("unbounded_off")
+        return accepted
 
 
 def _policies(items: Any) -> tuple[Policy, ...]:
@@ -276,6 +281,13 @@ def _policies(items: Any) -> tuple[Policy, ...]:
             raw_expires_at=raw_expiry,
         ))
     return tuple(sorted(policies, key=lambda p: SCOPES.index(p.scope)))
+
+
+def _unbounded_off(policy: Policy, issued_at: datetime) -> bool:
+    """Off with no expiry, or one further than MAX_OFF past signing: never applied."""
+    if policy.mode != "off":
+        return False
+    return policy.expires_at is None or policy.expires_at - issued_at > MAX_OFF
 
 
 def _release(item: Any) -> Release | None:

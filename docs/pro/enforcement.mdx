@@ -56,7 +56,8 @@ The hook refuses a policy that:
 - is not signed by a key pinned in its `AGENTEGRITY_POLICY_KEYS`;
 - names another session;
 - uses a version, scope or mode it does not know;
-- is older than the one it holds.
+- is older than the one it holds;
+- sets `off` with no expiry, or one more than 7 days after it was signed.
 
 So an ingest token, which the agent can read, cannot weaken enforcement, and a captured earlier policy cannot be replayed. If the console stops answering, the last accepted policy holds until it expires, measured on the agent's machine.
 

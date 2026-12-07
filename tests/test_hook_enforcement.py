@@ -97,6 +97,9 @@ def _iso(moment: datetime) -> str:
 
 def _policy(scope: str, mode: str, version: int, *, expires_at: datetime | None = None,
             reason: str = ADMIN_REASON) -> dict[str, Any]:
+    """One policy entry; off gets an hour by default, as Pro always sends it."""
+    if mode == "off" and expires_at is None:
+        expires_at = NOW + timedelta(hours=1)
     return {
         "scope": scope, "mode": mode, "version": version, "set_at": _iso(NOW),
         "expires_at": _iso(expires_at) if expires_at else None,
@@ -243,6 +246,33 @@ class TestVerification:
         signed = _signed("sess-1", _policy("session", "lockdown", 3))
         assert self._receiver().offer(signed) == "unsupported"
 
+    def test_off_without_an_expiry_is_refused(self):
+        """Off never stands indefinitely, whatever the signer says."""
+        signed = _signed("sess-1", {**_policy("session", "off", 3), "expires_at": None})
+        receiver = self._receiver()
+        assert receiver.offer(signed) == "unbounded_off"
+        assert receiver.take() is None
+
+    @pytest.mark.parametrize("scope", ["workspace", "agent"])
+    def test_off_without_an_expiry_is_refused_at_every_scope(self, scope):
+        signed = _signed("sess-1", {**_policy(scope, "off", 3), "expires_at": None})
+        assert self._receiver().offer(signed) == "unbounded_off"
+
+    def test_off_expiring_past_seven_days_is_refused(self):
+        signed = _signed("sess-1", _policy("session", "off", 3,
+                                           expires_at=NOW + timedelta(days=7, seconds=1)))
+        assert self._receiver().offer(signed) == "unbounded_off"
+
+    def test_off_expiring_in_seven_days_is_accepted(self):
+        signed = _signed("sess-1", _policy("session", "off", 3,
+                                           expires_at=NOW + timedelta(days=7)))
+        assert self._receiver().offer(signed) is None
+
+    @pytest.mark.parametrize("mode", ["enforce", "observe"])
+    def test_other_modes_may_stand_without_an_expiry(self, mode):
+        signed = _signed("sess-1", _policy("agent", mode, 3))
+        assert self._receiver().offer(signed) is None
+
     def test_another_sessions_policy_is_refused(self):
         signed = _signed("sess-2", _policy("session", "off", 3))
         assert self._receiver().offer(signed) == "wrong_session"
@@ -334,6 +364,16 @@ class TestModes:
         assert session.receive_policy(signed) == "remote_disabled"
         session.tick()
         assert session.mode == "enforce"
+
+    def test_an_unbounded_off_leaves_the_mode_and_the_chain_alone(self, tmp_path):
+        session = _session(tmp_path)
+        signed = _signed(session.stream_session_id,
+                         {**_policy("session", "off", 3), "expires_at": None})
+        assert session.receive_policy(signed) == "unbounded_off"
+        session.tick()
+        assert session.mode == "enforce"
+        assert _bash(session, CURL_BASH) != "allow"
+        assert _decisions(tmp_path, "policy_change") == []
 
     def test_local_off_evaluates_nothing(self, tmp_path):
         session = _session(tmp_path, mode="off")

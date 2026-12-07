@@ -210,6 +210,13 @@ def test_the_contract_vector_is_a_valid_signed_policy(policy_schema: dict[str, A
         {**policy_schema, "$ref": "#/$defs/SessionStartResponse"}).validate(response)
 
 
+def test_off_without_an_expiry_does_not_validate(policy_schema: dict[str, Any]) -> None:
+    signed = json.loads(_POLICY_VECTOR.read_text())["signed_policy"]
+    (off,) = [p for p in signed["envelope"]["policies"] if p["mode"] == "off"]
+    off["expires_at"] = None
+    assert not Draft202012Validator(policy_schema).is_valid(signed)
+
+
 def test_a_policy_change_event_validates(
     policy_schema: dict[str, Any], event_validator: Draft202012Validator,
 ) -> None:
