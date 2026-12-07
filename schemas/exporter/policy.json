@@ -1,0 +1,142 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentegrity.cogensec.com/schemas/exporter/policy.json",
+  "title": "Remote enforcement policy",
+  "description": "The signed enforcement policy agentegrity-pro returns on POST /sessions, POST /sessions/{id}/events and GET /sessions/{id}/policy, and the data of the policy_change event the client streams once it has applied one. The client applies a policy only when its signature verifies against a key pinned in AGENTEGRITY_POLICY_KEYS. Signed bytes: the UTF-8 prefix \"agentegrity.enforcement_policy.v1\\n\" followed by the envelope as JSON with sorted keys, separators (\",\", \":\") and non-ASCII escaped.",
+  "$ref": "#/$defs/SignedPolicy",
+  "$defs": {
+    "Mode": {
+      "type": "string",
+      "enum": ["enforce", "observe", "off"],
+      "description": "enforce: evaluate, record, deny or ask. observe: evaluate and record, never deny or ask. off: evaluate nothing. A client refuses a policy with a mode it does not know."
+    },
+    "Scope": {
+      "type": "string",
+      "enum": ["workspace", "agent", "session"]
+    },
+    "Admin": {
+      "type": "object",
+      "required": ["user_id", "email"],
+      "properties": {
+        "user_id": {"type": ["string", "null"]},
+        "email": {"type": "string"}
+      },
+      "additionalProperties": false
+    },
+    "Timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC, with a zone designator."
+    },
+    "PolicyEntry": {
+      "type": "object",
+      "required": ["scope", "mode", "version", "set_at", "expires_at", "set_by", "reason"],
+      "properties": {
+        "scope": {"$ref": "#/$defs/Scope"},
+        "mode": {"$ref": "#/$defs/Mode"},
+        "version": {"type": "integer", "minimum": 1, "description": "The policy row id; what the client records."},
+        "set_at": {"$ref": "#/$defs/Timestamp"},
+        "expires_at": {
+          "oneOf": [{"$ref": "#/$defs/Timestamp"}, {"type": "null"}],
+          "description": "After this, by the client's wall clock or by expires_at minus issued_at measured from receipt on its monotonic clock, the next broader policy applies."
+        },
+        "set_by": {"$ref": "#/$defs/Admin"},
+        "reason": {"type": "string", "minLength": 1, "maxLength": 500}
+      },
+      "additionalProperties": false
+    },
+    "Release": {
+      "type": "object",
+      "required": ["version", "set_at", "set_by", "reason"],
+      "description": "Clear the session's accumulated tool results and reasoning once; the mode is unchanged.",
+      "properties": {
+        "version": {"type": "integer", "minimum": 1},
+        "set_at": {"$ref": "#/$defs/Timestamp"},
+        "set_by": {"$ref": "#/$defs/Admin"},
+        "reason": {"type": "string", "minLength": 1, "maxLength": 500}
+      },
+      "additionalProperties": false
+    },
+    "Envelope": {
+      "type": "object",
+      "required": ["v", "type", "key_id", "org_id", "session_id", "agent_id", "epoch", "issued_at", "policies", "release"],
+      "properties": {
+        "v": {"const": 1},
+        "type": {"const": "agentegrity.enforcement_policy"},
+        "key_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$",
+          "description": "First 16 hex digits of the SHA-256 of the raw 32-byte Ed25519 public key."
+        },
+        "org_id": {"type": "string"},
+        "session_id": {"type": "string", "description": "The session this envelope binds to; a client refuses any other."},
+        "agent_id": {"type": "string"},
+        "epoch": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Per-workspace counter, advanced by every change. A client refuses an envelope older than the newest it accepted."
+        },
+        "issued_at": {"$ref": "#/$defs/Timestamp"},
+        "policies": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/PolicyEntry"},
+          "maxItems": 3,
+          "description": "Every policy that applies to the session, broadest scope first. The client applies the most specific one that has not expired, else its local mode."
+        },
+        "release": {"oneOf": [{"$ref": "#/$defs/Release"}, {"type": "null"}]}
+      },
+      "additionalProperties": false
+    },
+    "SignedPolicy": {
+      "type": "object",
+      "required": ["envelope", "signature"],
+      "properties": {
+        "envelope": {"$ref": "#/$defs/Envelope"},
+        "signature": {"type": "string", "pattern": "^[0-9a-f]{128}$", "description": "Hex Ed25519 signature."}
+      },
+      "additionalProperties": false
+    },
+    "SessionStartResponse": {
+      "type": "object",
+      "required": ["ok", "session_id"],
+      "properties": {
+        "ok": {"const": true},
+        "session_id": {"type": "string"},
+        "duplicate": {"type": "boolean"},
+        "policy": {"$ref": "#/$defs/SignedPolicy", "description": "Present whenever the deployment has an enforcement key."}
+      }
+    },
+    "EventResponse": {
+      "type": "object",
+      "required": ["ok"],
+      "properties": {
+        "ok": {"const": true},
+        "seq": {"type": "integer"},
+        "policy": {"$ref": "#/$defs/SignedPolicy"}
+      }
+    },
+    "PolicyResponse": {
+      "type": "object",
+      "required": ["policy"],
+      "properties": {
+        "policy": {"$ref": "#/$defs/SignedPolicy"}
+      },
+      "additionalProperties": false
+    },
+    "PolicyChangeData": {
+      "type": "object",
+      "description": "FrameworkEvent.data of a policy_change event: the client applied a change. The signed DecisionRecord in the local chain carries the full envelope.",
+      "required": ["change", "cause", "old_mode", "new_mode", "scope", "policy_version", "epoch"],
+      "properties": {
+        "change": {"enum": ["mode", "release"]},
+        "cause": {"enum": ["policy", "expiry", "cleared"]},
+        "old_mode": {"$ref": "#/$defs/Mode"},
+        "new_mode": {"$ref": "#/$defs/Mode"},
+        "scope": {"oneOf": [{"$ref": "#/$defs/Scope"}, {"type": "null"}]},
+        "policy_version": {"type": ["integer", "null"]},
+        "epoch": {"type": ["integer", "null"]}
+      },
+      "additionalProperties": false
+    }
+  }
+}

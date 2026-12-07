@@ -1386,10 +1386,14 @@ class _BaseAdapter:
                 "archived_tool_outputs": list(self._buffer.tool_outputs),
             },
         )
+        self.release_content()
+        return {}
+
+    def release_content(self) -> None:
+        """Forget tool results and reasoning, as compaction does; tool-call history stays."""
         self._buffer.reasoning_chain.clear()
         self._buffer.tool_outputs.clear()
         self._buffer_overflow_signaled -= {"reasoning_chain", "tool_outputs"}
-        return {}
 
     # --- Multi-agent handlers (v0.8) ---
 

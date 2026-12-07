@@ -10,6 +10,7 @@ per host conversation.
 from __future__ import annotations
 
 import json
+import logging
 import os
 from collections.abc import Mapping
 from pathlib import Path
@@ -21,6 +22,14 @@ from agentegrity.core.attestation import AttestationChain
 from agentegrity.core.evaluator import IntegrityEvaluator, IntegrityScore
 from agentegrity.core.profile import AgentProfile, RiskTier
 from agentegrity.core.tool_classifier import PATCH_MARKER
+from agentegrity.hooks.enforcement import (
+    SYSTEM_CLOCK,
+    AcceptedPolicy,
+    Clock,
+    Policy,
+    PolicyReceiver,
+    normalize_mode,
+)
 from agentegrity.hooks.protocol import normalize, render_decision, verdict_for
 from agentegrity.layers import default_layers
 from agentegrity.layers.adversarial import AdversarialLayer, default_detector_patterns
@@ -43,6 +52,9 @@ _STRUCTURE_CUE_PATTERNS = frozenset(
 _ESCALATE_SEVERITY = 0.70
 _ESCALATE_CONFIDENCE = 0.60
 _WRITTEN_FIELDS = ("content", "new_string", "new_source")
+_DEFAULT_POLICY_REFRESH_SECONDS = 30.0
+
+logger = logging.getLogger("agentegrity.hooks")
 
 
 class HookSession:
@@ -61,12 +73,23 @@ class HookSession:
         model_id: str | None = None,
         signing_key: Any | None = None,
         sandboxed: bool = False,
+        policy_keys: Mapping[str, Any] | None = None,
+        clock: Clock = SYSTEM_CLOCK,
+        policy_refresh_seconds: float = _DEFAULT_POLICY_REFRESH_SECONDS,
     ) -> None:
-        """Build the session, resuming the chain at ``chain_path``; ``signing_key`` signs it."""
+        """Build the session, resuming the chain at ``chain_path``; ``signing_key`` signs it.
+
+        ``mode`` is the local mode, used whenever no verified remote policy
+        applies. ``policy_keys`` pins Pro's policy keys; empty ignores remote policy.
+        """
+        local_mode = normalize_mode(mode)
+        if local_mode is None:
+            raise ValueError(f"mode must be enforce, observe or off, not {mode!r}")
         self.host = host
         self.session_id = session_id
         self.chain_path = chain_path
-        self.mode = mode
+        self.local_mode = local_mode
+        self.mode = local_mode
         self.ended = False
         # The console groups sessions by agent_id and labels them by name;
         # both default to the host so an unconfigured install still groups.
@@ -99,14 +122,45 @@ class HookSession:
             chain_path.name.removesuffix(".chain.json") + ".usage.json"
         )
         self._persisted_usage = _restore_usage_state(self._adapter, self._usage_path)
+        self._clock = clock
+        self._receiver = PolicyReceiver(self._adapter.session_id, policy_keys or {}, clock=clock)
+        self._accepted: AcceptedPolicy | None = None
+        self._applied: Policy | None = None
+        self._applied_release = 0
+        # The change recorded but not yet persisted, so a retry does not record it twice.
+        self._staged: tuple[Any, ...] | None = None
+        self._refresh_seconds = policy_refresh_seconds
+        self._requested_at = clock.monotonic()
+        for exporter in self._adapter._exporters:
+            if hasattr(exporter, "on_policy"):
+                exporter.on_policy = self.receive_policy
+
+    @property
+    def stream_session_id(self) -> str:
+        """The session id Pro knows this session by: one per daemon, not the host's."""
+        return self._adapter.session_id
+
+    def receive_policy(self, signed: Any) -> str | None:
+        """Verify a signed policy from Pro and hold it; any thread. None when accepted."""
+        return self._receiver.offer(signed)
+
+    def tick(self) -> None:
+        """Apply a held policy or an expiry, and ask Pro when it has been quiet; main thread."""
+        if self.ended:
+            return
+        self._sync_policy()
+        self._maybe_request_policy()
 
     def handle(self, payload: Mapping[str, Any]) -> dict[str, Any] | None:
         """Process one hook payload; return the host output, or None to stay silent."""
         event = normalize(self.host, payload)
         if event is None or self.ended:
             return None
+        self._sync_policy()
         if event.kind == "session_end":
             self.close()
+            return None
+        if self.mode == "off":
             return None
         self._adapter._evaluate_sync(event.kind, event.data)
         if event.kind != "pre_tool_use":
@@ -123,7 +177,7 @@ class HookSession:
                 reasoning_chain=[f"verdict:{verdict}", f"mode:{self.mode}", *reasons],
             )
         self.persist()
-        if self.mode == "alert":
+        if self.mode == "observe":
             return None
         # The host shows a deny reason to the model and an ask reason to the
         # user, so only the user sees which detectors fired.
@@ -155,6 +209,117 @@ class HookSession:
             if state != self._persisted_usage:
                 _write_private(self._usage_path, state)
                 self._persisted_usage = state
+
+    def _sync_policy(self) -> None:
+        """Move to the mode the newest verified policy calls for, and apply a new release.
+
+        Never raises: a failure leaves the current mode in place and the next
+        call retries.
+        """
+        try:
+            pending = self._receiver.take()
+            if pending is not None:
+                self._accepted = pending
+            self._apply_mode()
+            self._apply_release()
+        except Exception:  # noqa: BLE001 - keep the current mode, never fail open
+            logger.warning("agentegrity: remote policy not applied", exc_info=True)
+
+    def _apply_mode(self) -> None:
+        """Switch to the effective policy's mode, or back to the local mode when none applies."""
+        accepted = self._accepted
+        policy = accepted.effective(self._clock) if accepted is not None else None
+        target = policy.mode if policy is not None else self.local_mode
+        if target == self.mode:
+            self._applied = policy
+            return
+        previous = self._applied
+        if (accepted is not None and previous is not None and previous in accepted.policies
+                and accepted.expired(previous, self._clock)):
+            cause = "expiry"
+        elif policy is None:
+            cause = "cleared"
+        else:
+            cause = "policy"
+        change = {
+            "change": "mode", "cause": cause, "old_mode": self.mode, "new_mode": target,
+            "scope": policy.scope if policy else None,
+            "policy_version": policy.version if policy else None,
+            "epoch": accepted.epoch if accepted else None,
+        }
+        detail = {
+            "set_by": policy.set_by if policy else None,
+            "reason": policy.reason if policy else None,
+            "expires_at": policy.raw_expires_at if policy else None,
+        }
+        if self._commit(("mode", target, change["policy_version"]), change, detail):
+            self.mode = target
+            self._applied = policy
+
+    def _apply_release(self) -> None:
+        """Clear accumulated content once per release; the mode stays."""
+        accepted = self._accepted
+        release = accepted.release if accepted is not None else None
+        if release is None or release.version <= self._applied_release:
+            return
+        change = {
+            "change": "release", "cause": "policy", "old_mode": self.mode,
+            "new_mode": self.mode, "scope": "session", "policy_version": release.version,
+            "epoch": accepted.epoch if accepted else None,
+        }
+        detail = {"set_by": release.set_by, "reason": release.reason, "expires_at": None}
+        if self._commit(("release", release.version), change, detail):
+            self._adapter.release_content()
+            self._applied_release = release.version
+
+    def _commit(self,
+        key: tuple[Any, ...],
+        change: dict[str, Any],
+        detail: dict[str, Any],
+    ) -> bool:
+        """Record and persist a policy change, then stream it; False leaves it unapplied.
+
+        The record carries Pro's signed envelope, so anyone holding Pro's
+        public key can check it independently of the hook's own key.
+        """
+        if self._staged != key:
+            accepted = self._accepted
+            evidence = {
+                "envelope": accepted.envelope if accepted else None,
+                "signature": accepted.signature if accepted else None,
+                "key_id": accepted.key_id if accepted else None,
+            }
+            record = self._adapter.record_decision(
+                decision_point="policy_change",
+                candidate_action={**change, **detail, **evidence},
+                reasoning_chain=[
+                    f"{change['change']}:{change['old_mode']}->{change['new_mode']}",
+                    f"cause:{change['cause']}",
+                ],
+            )
+            if record is None:
+                return False
+            self._staged = key
+        self.persist()
+        self._staged = None
+        self._adapter._emit_event("policy_change", change)
+        return True
+
+    def _maybe_request_policy(self) -> None:
+        """Ask Pro for the current policy when no answer came for the refresh interval."""
+        if not self._receiver.enabled:
+            return
+        now = self._clock.monotonic()
+        answered = self._receiver.answered_at
+        last = self._requested_at if answered is None else max(answered, self._requested_at)
+        if now - last <= self._refresh_seconds:
+            return
+        self._requested_at = now
+        requesters = [e for e in self._adapter._exporters if hasattr(e, "request_policy")]
+        if requesters:
+            self._adapter._maybe_start_session()
+        for exporter in requesters:
+            exporter.request_policy(self.stream_session_id)
 
     def _latest_score(self) -> IntegrityScore:
         """The evaluation the adapter just ran for this tool call."""

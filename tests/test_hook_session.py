@@ -186,7 +186,7 @@ class TestModesAndChain:
         verdicts = [r for r in chain.records if r.record_kind == "decision"
                     and r.decision_point == "hook_verdict"]
         assert verdicts and "verdict:deny" in verdicts[-1].reasoning_chain
-        assert "mode:alert" in verdicts[-1].reasoning_chain
+        assert "mode:observe" in verdicts[-1].reasoning_chain
 
     def test_chain_is_hash_linked_and_records_the_verdict(self, tmp_path):
         session = _session(tmp_path)

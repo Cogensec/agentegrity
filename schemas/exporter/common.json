@@ -159,6 +159,7 @@
             "broadcast",
             "credential_declared",
             "capture_failure",
+            "policy_change",
             "<channel>_overflow"
           ]
         },
