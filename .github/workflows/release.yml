@@ -100,7 +100,7 @@ jobs:
   # Audit the exact separately-installed OPTIONAL frameworks that remain
   # vulnerable upstream. This is a hard publication gate, not advisory CI.
   # No registry job may begin while the audit reports known vulnerabilities
-  # or if the audit result cannot be parsed. See active release-approval issue #106 (historical research #97).
+  # or if the audit result cannot be parsed.
   optional-dependency-security-gate:
     runs-on: ubuntu-latest
     permissions:
@@ -141,14 +141,11 @@ jobs:
           }
           process.stdout.write(JSON.stringify(versions));
           NODE
-      - name: Enforce approved exact, expiring optional-framework disposition
+      - name: Require clean optional framework audits for this release
         run: |
           python scripts/verify_release_dependency_audits.py \
             --pip-audit security-evidence/python-crewai.json \
             --npm-audit security-evidence/ai-sdk-v5-npm.json \
-            --disposition-policy docs/releases/v0.13.0-risk-disposition.json \
-            --npm-installed security-evidence/ai-sdk-v5-installed.json \
-            --fixture-manifest clients/typescript/compat/ai-sdk-v5/package.json \
             --release-version "${GITHUB_REF_NAME#v}"
       - name: Retain release-security evidence, even on failure
         if: always()
@@ -159,7 +156,7 @@ jobs:
           retention-days: 30
 
   # Validate the current npm publish credential *before* PyPI registration.
-  # Without this, a rotated/expired NPM_TOKEN can leave the Python 0.13.0
+  # Without this, a rotated/expired NPM_TOKEN can leave the Python release
   # artifacts published while all seven npm package uploads fail.
   # Environment-level NPM_TOKEN secrets are available only in this scope.
   # A successful whoami validates authentication, NOT per-package publish

@@ -24,7 +24,7 @@ on:
       - "scripts/registry_version_policy.mjs"
       - "scripts/registry_version_policy.test.mjs"
       - "scripts/verify_release_dependency_audits.py"
-      - "docs/releases/v0.13.0-risk-disposition.json"
+      - "docs/releases/v0.14.0-candidate.md"
   workflow_dispatch: {}
 
 permissions:
@@ -164,59 +164,32 @@ jobs:
       - name: Rehearse hard gate and preserve vulnerability verdict
         id: security-verdict
         run: |
-          set +e
           RELEASE_VERSION=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
-          # Never apply v0.13's temporary disposition to another release.
-          # Fresh candidates without an approved policy are an explicit NO-GO
-          # whenever their optional dependency audit reports advisories.
-          DISPOSITION=()
-          if [ "$RELEASE_VERSION" = "0.13.0" ]; then
-            DISPOSITION=(--disposition-policy docs/releases/v0.13.0-risk-disposition.json)
-          fi
+          set +e
           python scripts/verify_release_dependency_audits.py \
             --pip-audit security-evidence/python-crewai.json \
             --npm-audit security-evidence/ai-sdk-v5-npm.json \
-            "${DISPOSITION[@]}" \
-            --npm-installed security-evidence/ai-sdk-v5-installed.json \
-            --fixture-manifest clients/typescript/compat/ai-sdk-v5/package.json \
-            --release-version "$RELEASE_VERSION" | tee security-evidence/disposition-verdict.txt
-          result=${PIPESTATUS[0]}
+            --release-version "$RELEASE_VERSION" 2>&1 | tee security-evidence/disposition-verdict.txt
+          results=("${PIPESTATUS[@]}")
           set -e
-          if [ "$result" -eq 2 ]; then
-            echo "::error::Release security audit evidence invalid or missing"
-            {
-              echo "## candidate release security: NO-GO"
-              echo "Audit evidence is missing or malformed. Fix the scanner/inputs."
-              echo "See [release tracker #106](https://github.com/Cogensec/agentegrity/issues/106)."
-            } >> "$GITHUB_STEP_SUMMARY"
+          if [ "${results[1]}" -ne 0 ]; then
+            echo "::error::Unable to retain security evidence"
             exit 2
           fi
-          if [ "$result" -eq 1 ]; then
-            echo "::warning::candidate registry publication remains BLOCKED; see release tracker #106"
-            {
-              echo "## candidate release security: NO-GO"
-              echo "Supported optional integration dependencies have unresolved audit findings."
-              echo "The tag-triggered release job will **fail**. Green PR rehearsal is NOT a waiver."
-              echo "See [release tracker #106](https://github.com/Cogensec/agentegrity/issues/106)."
-            } >> "$GITHUB_STEP_SUMMARY"
-          elif [ "$result" -eq 0 ]; then
-            {
-              if grep -q 'RELEASE SECURITY: CONDITIONAL DISTRIBUTION-ONLY DISPOSITION' security-evidence/disposition-verdict.txt; then
-                echo "## candidate release security: CONDITIONALLY ACCEPTED FOR DISTRIBUTION"
-                echo "Known *exact* optional-framework advisories match the time-limited approval. **Not safe deployment approval.**"
-                echo "Approval expires **2026-11-20**; new or changed findings remain NO-GO."
-              else
-                echo "## candidate dependency audit: CLEAR"
-                echo "No advisories found; no temporary exception required."
-              fi
-              echo "Final exact-SHA release-owner GO and registry checks still required."
-              echo "See [release tracker #106](https://github.com/Cogensec/agentegrity/issues/106)."
-            } >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "::error::Unexpected audit verifier exit status: $result"
-            exit "$result"
-          fi
-          exit 0
+          case "${results[0]}" in
+            0) verdict="CLEAR. Release approval and registry checks still required." ;;
+            1) verdict="BLOCKED. Resolve optional dependency advisories before tagging."
+               echo "::warning::$verdict" ;;
+            *) echo "::error::Missing or invalid release security evidence"
+               exit 2 ;;
+          esac
+          {
+            echo "## v$RELEASE_VERSION dependency review"
+            echo "$verdict"
+            echo '~~~text'
+            cat security-evidence/disposition-verdict.txt
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload complete vulnerability evidence
         if: always()
         uses: actions/upload-artifact@v7
