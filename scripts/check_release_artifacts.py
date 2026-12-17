@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Inspect v0.13.0 candidate wheel/sdist before any registry publication.
+"""Inspect candidate wheel/sdist before any registry publication.
 
 This intentionally uses only Python's stdlib so it can run in the build job.
 It does not substitute for a clean-environment install or tests.
@@ -35,6 +35,16 @@ def validate_paths(paths: list[str], archive: str) -> None:
     require(not any(secret.search(p) for p in paths),
             f"{archive}: a likely credential/private config is packaged")
 
+RUNTIME_FILES = (
+    "agentegrity/core/agent_events.py",
+    "agentegrity/core/host_observer.py",
+    "agentegrity/sdk/gateway.py",
+    "agentegrity/sdk/mcp_boundary.py",
+    "agentegrity/exporters/canonical_pro.py",
+    "agentegrity/hooks/enforcement.py",
+)
+
+
 def validate_wheel(path: Path) -> None:
     with zipfile.ZipFile(path) as archive:
         names = archive.namelist()
@@ -45,6 +55,7 @@ def validate_wheel(path: Path) -> None:
             "agentegrity/core/action_security.py",
             "agentegrity/core/trust_boundaries.py",
             "agentegrity/hooks/protocol.py",
+            *RUNTIME_FILES,
         ):
             require(needed in names, f"{path.name}: missing {needed}")
         metadata_files = [p for p in names if p.endswith(".dist-info/METADATA")]
@@ -66,6 +77,12 @@ def validate_sdist(path: Path) -> None:
             "src/agentegrity/__init__.py",
             "src/agentegrity/core/action_security.py",
             "src/agentegrity/core/trust_boundaries.py",
+            *("src/" + filename for filename in RUNTIME_FILES),
+            "schemas/agent-event-v1.json",
+            "schemas/agent-capabilities-v1.json",
+            "schemas/exporter/policy.json",
+            "examples/banking_gateway_canonical_trace.py",
+            "examples/enterprise_commerce_boundaries.py",
         ):
             require(root + needed in names, f"{path.name}: missing {needed}")
 

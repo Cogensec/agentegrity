@@ -17,7 +17,7 @@ All seven packages are ES modules and require Node 18 or later. The current rele
 | `@agentegrity/openai-agents` | OpenAI Agents JS | `npm i @agentegrity/openai-agents @openai/agents` | `@openai/agents >=0.0.1` |
 | `@agentegrity/crewai` | CrewAI TypeScript | `npm i @agentegrity/crewai @crewai-ts/core` | `@crewai-ts/core >=0.1.0` |
 | `@agentegrity/google-adk` | Google ADK for TypeScript | `npm i @agentegrity/google-adk @google/adk` | none declared |
-| `@agentegrity/vercel-ai` | Vercel AI SDK | `npm i @agentegrity/vercel-ai ai` | `ai >=3.4.10` |
+| `@agentegrity/vercel-ai` | Vercel AI SDK | `npm i @agentegrity/vercel-ai ai` | `ai ^6.0.311` or `^7.0.147` |
 
 The framework packages are versioned with the Python library and published from the same release.
 
@@ -160,7 +160,12 @@ A workflow agent with sub-agents declares a `HIERARCHICAL_DAG`. Usage comes from
 
 ## Vercel AI SDK
 
-For AI SDK 3.4 through 6, pass a tracer per call:
+Starting in adapter v0.14.0, migrate applications on AI SDK 5 or earlier to
+`ai@^6.0.311` or `ai@^7.0.147`. Update provider packages and the lockfile,
+then check `npm ls ai` and run your tool and streaming tests. SDK 7 requires
+Node 22 or newer. Remove the old tracer when switching to SDK 7.
+
+For AI SDK 6, pass a tracer per call:
 
 ```ts
 import { streamText } from "ai";

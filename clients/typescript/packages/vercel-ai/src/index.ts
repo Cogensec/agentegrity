@@ -2,7 +2,7 @@
  * `@agentegrity/vercel-ai` — zero-config adapter for the Vercel AI SDK (`ai`).
  * TypeScript-native addition with no Python equivalent.
  *
- * AI SDK 3.4 to 6 report through an OpenTelemetry tracer passed per call:
+ * AI SDK 6 reports through an OpenTelemetry tracer passed per call:
  *
  * ```ts
  * import { generateText } from "ai";
@@ -270,7 +270,7 @@ function sessionFor(options: { profile?: Partial<AgentProfile> }): Session {
 }
 
 /**
- * Build an `experimental_telemetry` object for AI SDK 3.4 to 6. Pass it to
+ * Build an `experimental_telemetry` object for AI SDK 6. Pass it to
  * `generateText`, `streamText`, `generateObject` or `streamObject`.
  */
 export function instrument(options: InstrumentOptions = {}): { isEnabled: true; tracer: AgentegrityTracer } {

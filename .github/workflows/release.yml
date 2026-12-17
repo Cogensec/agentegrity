@@ -66,11 +66,8 @@ jobs:
           name: dist
           path: dist/
 
-  # AI SDK v5 compatibility uses a deliberately isolated npm fixture with
-  # legacy Undici/Busboy advisories. Its three behavior tests must pass on
-  # every supported Node major before ANY registry publication begins.
-  # These tests are not included in `bun run test` from packages/*.
-  legacy-ai-sdk-v5-tests:
+  # Run the real SDK 6 tracer and SDK 7 registration tests. SDK 7 needs Node 22.
+  supported-ai-sdk-tests:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -90,17 +87,11 @@ jobs:
       - name: Build shared client
         working-directory: clients/typescript
         run: bun run --filter @agentegrity/client build
-      - name: Install isolated AI SDK v5 compatibility fixture
-        working-directory: clients/typescript/compat/ai-sdk-v5
-        run: npm install --ignore-scripts --no-package-lock
-      - name: Verify advertised AI SDK v5 behavior
-        working-directory: clients/typescript/compat/ai-sdk-v5
-        run: npm test
+      - name: Exercise supported AI SDK integrations
+        working-directory: clients/typescript
+        run: bun run --filter @agentegrity/vercel-ai test
 
-  # Audit the exact separately-installed OPTIONAL frameworks that remain
-  # vulnerable upstream. This is a hard publication gate, not advisory CI.
-  # No registry job may begin while the audit reports known vulnerabilities
-  # or if the audit result cannot be parsed. See active release-approval issue #106 (historical research #97).
+  # Audit the optional CrewAI install and supported Vercel SDK floor versions.
   optional-dependency-security-gate:
     runs-on: ubuntu-latest
     permissions:
@@ -112,7 +103,7 @@ jobs:
           python-version: "3.12"
       - uses: actions/setup-node@v7
         with:
-          node-version: "20"
+          node-version: "22"
       - name: Install CrewAI extra and vulnerability scanner
         run: python -m pip install -e ".[crewai]" pip-audit
       - name: Collect CrewAI optional installation audit
@@ -121,34 +112,14 @@ jobs:
           # The local editable Agentegrity version is not published yet.
           # Skip ONLY editable roots; still audit all installed CrewAI deps.
           pip-audit --skip-editable --format json --output security-evidence/python-crewai.json || true
-      - name: Install isolated legacy AI SDK v5 fixture
-        working-directory: clients/typescript/compat/ai-sdk-v5
-        run: npm install --ignore-scripts --no-package-lock
-      - name: Collect isolated AI SDK v5 advisory report
-        working-directory: clients/typescript/compat/ai-sdk-v5
-        run: |
-          npm audit --json --no-package-lock > ../../../../security-evidence/ai-sdk-v5-npm.json || true
-      - name: Snapshot the exact installed vulnerable legacy npm versions
-        working-directory: clients/typescript/compat/ai-sdk-v5
-        run: |
-          node - <<'NODE' > ../../../../security-evidence/ai-sdk-v5-installed.json
-          const fs = require("node:fs");
-          const packages = ["ai5", "undici", "@fastify/busboy"];
-          const versions = {};
-          for (const name of packages) {
-            const manifest = JSON.parse(fs.readFileSync(`node_modules/${name}/package.json`, "utf8"));
-            versions[name] = manifest.version;
-          }
-          process.stdout.write(JSON.stringify(versions));
-          NODE
-      - name: Enforce approved exact, expiring optional-framework disposition
+      - name: Audit supported AI SDK 6 and 7 dependency trees
+        run: bash scripts/audit_supported_ai_sdks.sh
+      - name: Require clean optional framework audits for this release
         run: |
           python scripts/verify_release_dependency_audits.py \
             --pip-audit security-evidence/python-crewai.json \
-            --npm-audit security-evidence/ai-sdk-v5-npm.json \
-            --disposition-policy docs/releases/v0.13.0-risk-disposition.json \
-            --npm-installed security-evidence/ai-sdk-v5-installed.json \
-            --fixture-manifest clients/typescript/compat/ai-sdk-v5/package.json \
+            --npm-audit security-evidence/ai-sdk-v6/audit.json \
+            --npm-audit security-evidence/ai-sdk-v7/audit.json \
             --release-version "${GITHUB_REF_NAME#v}"
       - name: Retain release-security evidence, even on failure
         if: always()
@@ -159,7 +130,7 @@ jobs:
           retention-days: 30
 
   # Validate the current npm publish credential *before* PyPI registration.
-  # Without this, a rotated/expired NPM_TOKEN can leave the Python 0.13.0
+  # Without this, a rotated/expired NPM_TOKEN can leave the Python release
   # artifacts published while all seven npm package uploads fail.
   # Environment-level NPM_TOKEN secrets are available only in this scope.
   # A successful whoami validates authentication, NOT per-package publish
@@ -200,7 +171,7 @@ jobs:
           echo "npm authentication preflight passed (identity hidden)"
 
   publish-testpypi:
-    needs: [build, build-npm, legacy-ai-sdk-v5-tests, optional-dependency-security-gate, npm-auth-preflight]
+    needs: [build, build-npm, supported-ai-sdk-tests, optional-dependency-security-gate, npm-auth-preflight]
     runs-on: ubuntu-latest
     environment:
       name: testpypi

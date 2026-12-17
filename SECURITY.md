@@ -54,6 +54,14 @@ the report and we'll align our publish timeline with theirs. If you
 need credit on the advisory we'll include your handle and (if you
 provide them) a contact URL or email.
 
+## Vercel AI SDK support in v0.14.0
+
+The adapter targets `ai@^6.0.311` and `ai@^7.0.147`. See the
+[migration guide](clients/typescript/packages/vercel-ai/README.md).
+Legacy v5 tests run only in isolated research jobs. Their vulnerable dependencies
+must stay outside the workspace, published archives and application deployments.
+The v0.13 distribution exception has expired and cannot authorize v0.14.
+
 ## Known optional upstream dependencies — v0.13.0
 
 **Security disclosure:** The optional CrewAI extra and applications
@@ -64,7 +72,7 @@ not bundle those optional peers. This does **not** mean an application
 that installs them is safe.
 
 The [temporary, narrowly scoped v0.13.0 distribution risk disposition](docs/releases/v0.13.0-risk-disposition.md)
-permits release packaging only after exact-evidence checks. It **does not
+expired on November 20, 2026. It **does not
 authorize production exposure** of vulnerable Chroma Python server,
 MCP stateful HTTP or AI SDK v5 HTTP paths. Deployments must separately
 review affected versions, restrict network and tenant boundaries, and
@@ -77,7 +85,8 @@ latest published minor line receives security backports.
 
 | Version | Supported | Notes |
 |---|:---:|---|
-| 0.13.x | ✅ | Latest release, published 2026-10-21. |
+| 0.14.x | 🧪 | Unpublished source candidate under review. Do not install or assume release support until approved. |
+| 0.13.x | ✅ | Latest published and security-supported line until the v0.14 release is approved. |
 | 0.12.x | ❌ | EOL after the 2026-10-21 v0.13.0 release. |
 | 0.11.x | ❌ | EOL after the 2026-10-06 v0.12.0 release. |
 | < 0.11 | ❌ | Not supported. Upgrade to the latest published minor. |

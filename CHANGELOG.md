@@ -10,7 +10,24 @@ describes proposed integrations, not guarantees of shipped support.
 
 ## [Unreleased]
 
+### Breaking
+
+- `@agentegrity/vercel-ai` now requires `ai@^6.0.311` or `ai@^7.0.147` when
+  that optional peer is installed. Support for AI SDK 3, 4 and 5 ends with
+  this release. SDK 6 retains the per-call tracer. SDK 7 uses a single global
+  telemetry registration and needs Node 22+. Follow the
+  [migration steps](clients/typescript/packages/vercel-ai/README.md).
+  The private v5 compatibility and HTTP experiments remain research-only.
+
 ### Added
+
+- **Universal Agent Integrity (v0.14.0 candidate).** Opt-in Python host observation,
+  versioned event and capability schemas, a trusted action gateway with scoped
+  delegation, and an MCP tool-call wrapper. The HTTPS sender reports Pro
+  acknowledgement separately from independent verification of a downstream effect.
+  See the [candidate notes](docs/releases/v0.14.0-candidate.md) and the offline
+  [banking](examples/banking_gateway_canonical_trace.py) and
+  [CRM and commerce](examples/enterprise_commerce_boundaries.py) examples.
 
 - **Remote enforcement for the Claude Code and Codex hooks.** A console admin can set a session, an agent or the whole workspace to `enforce`, `observe` or `off`, or release a session's gathered content, without touching the agent's machine. Policies arrive on the responses the hook's exporter already receives, plus `GET /sessions/{id}/policy` when it has heard nothing for `AGENTEGRITY_POLICY_REFRESH_SECONDS` (30). The hook applies only a policy signed by a key pinned in `AGENTEGRITY_POLICY_KEYS`, issued for its session, and no older than the one it holds; anything else is refused and logged, and the mode stays as it was. Before switching, it writes a `policy_change` record (the signed policy, its signer and reason) to the chain and streams it. Expiry is measured on the agent's machine, so a console that stops answering cannot keep a weaker mode alive past its expiry. `off` must expire within 7 days of being signed, or the hook refuses the policy (`unbounded_off`). The deny message the model sees is unchanged in every mode. New `HTTPExporter.on_policy` and `HTTPExporter.request_policy()`, `BaseAdapter.release_content()`, and the `agentegrity.hooks.enforcement` module. Schema: `schemas/exporter/policy.json`, and `policy_change` joins the event types. Without `AGENTEGRITY_POLICY_KEYS`, nothing changes. See [Remote enforcement](docs/pro/enforcement.mdx).
 

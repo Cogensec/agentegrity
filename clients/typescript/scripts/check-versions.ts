@@ -31,10 +31,15 @@ for (const name of pkgDirs) {
       name: string;
       version: string;
       private?: boolean;
+      repository?: { url?: string };
       dependencies?: Record<string, string>;
     };
     if (pkg.private) continue;
     published++;
+    if (pkg.repository?.url !== "git+https://github.com/Cogensec/agentegrity.git") {
+      console.error(`✗ ${pkg.name} repository.url must match the canonical release repository`);
+      failed = true;
+    }
     if (pkg.version !== pyVersion) {
       console.error(`✗ ${pkg.name}@${pkg.version} != pyproject ${pyVersion}`);
       failed = true;
