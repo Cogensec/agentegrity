@@ -59,7 +59,7 @@ unchecked instead of being blocked.
 ## Configuration
 
 Same environment variables as the Claude Code plugin:
-`AGENTEGRITY_HOOK_MODE` (`enforce` or `alert`),
+`AGENTEGRITY_HOOK_MODE` (`enforce`, `observe` or `off`; `alert` is the older name for `observe`),
 `AGENTEGRITY_HOOK_DISABLED`, `AGENTEGRITY_RISK_TIER`,
 `AGENTEGRITY_HOOK_DIR`, `AGENTEGRITY_HOOK_IDLE_SECONDS`,
 `AGENTEGRITY_AGENT_ID` and `AGENTEGRITY_AGENT_NAME` (the agent the

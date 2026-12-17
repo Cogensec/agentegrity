@@ -176,3 +176,27 @@ def test_missing_evidence_fails_closed(tmp_path: Path) -> None:
         "--pip-audit", str(tmp_path / "missing.json"),
         "--npm-audit", str(tmp_path / "also-missing.json"),
     ]) == 2
+
+
+def test_empty_python_inventory_cannot_clear_a_release(tmp_path: Path) -> None:
+    args = _reports(tmp_path, {"dependencies": []}, {"vulnerabilities": {}})
+    assert gate.main(args) == 2
+
+
+@pytest.mark.parametrize("report", [
+    {"vulnerabilities": {}, "error": {"code": "EINVALID"}},
+    {"vulnerabilities": {}, "metadata": {"vulnerabilities": {"total": 1}}},
+])
+def test_invalid_npm_audit_cannot_clear_a_release(tmp_path: Path, report: dict) -> None:
+    args = _reports(tmp_path, {"dependencies": [
+        {"name": "crewai", "version": "1.15.52", "vulns": []},
+    ]}, report)
+    assert gate.main(args) == 2
+
+
+def test_clean_reports_still_require_the_correct_tag(tmp_path: Path) -> None:
+    pytest.importorskip("tomllib")
+    args = _reports(tmp_path, {"dependencies": [
+        {"name": "crewai", "version": "1.15.52", "vulns": []},
+    ]}, {"vulnerabilities": {}})
+    assert gate.main([*args, "--release-version", "999.0.0"]) == 2

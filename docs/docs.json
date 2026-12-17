@@ -79,7 +79,8 @@
               "pro/runs-and-sessions",
               "pro/issues-and-incidents",
               "pro/threats",
-              "pro/drift"
+              "pro/drift",
+              "pro/enforcement"
             ]
           },
           {

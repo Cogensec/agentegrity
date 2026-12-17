@@ -51,14 +51,21 @@ def python_advisories(report: dict[str, Any]) -> list[str]:
             if not isinstance(v, dict) or not isinstance(v.get("id"), str):
                 raise ValueError("pip-audit: malformed advisory")
             out.append(f"{package['name']}@{package.get('version', '?')}: {v['id']}")
+    if not any(pkg["name"].lower() == "crewai" and pkg.get("version") for pkg in entries):
+        raise ValueError("pip-audit: missing installed CrewAI dependency")
     return out
 
 
 def npm_advisories(report: dict[str, Any]) -> list[str]:
     entries = report.get("vulnerabilities")
-    if not isinstance(entries, dict):
+    if "error" in report or not isinstance(entries, dict):
         raise ValueError("npm audit: missing vulnerabilities map")
     out: list[str] = []
+    metadata = report.get("metadata")
+    if metadata is not None:
+        counts = metadata.get("vulnerabilities") if isinstance(metadata, dict) else None
+        if not isinstance(counts, dict) or counts.get("total") != len(entries):
+            raise ValueError("npm audit: inconsistent vulnerability count")
     for name, vuln in sorted(entries.items()):
         if not isinstance(vuln, dict) or not isinstance(vuln.get("severity"), str):
             raise ValueError(f"npm audit: malformed entry {name}")
@@ -169,6 +176,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--release-version", type=str)
     args = parser.parse_args(argv)
     try:
+        if args.release_version is not None:
+            # Validate the tag even when the scanner reports zero findings.
+            # The release and rehearsal jobs both run on Python 3.12.
+            import tomllib
+
+            with (Path(__file__).resolve().parents[1] / "pyproject.toml").open("rb") as metadata:
+                built_version = tomllib.load(metadata)["project"]["version"]
+            if built_version != args.release_version:
+                raise ValueError("release tag does not match source distribution version")
         python = python_advisories(read_audit(args.pip_audit))
         npm_report = read_audit(args.npm_audit)
         npm = npm_advisories(npm_report)
@@ -186,14 +202,6 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         if not (args.npm_installed and args.fixture_manifest and args.release_version):
             raise ValueError("conditional disposition requires version and installed npm evidence")
-        # Compare the actual release tag to the version being built, not just
-        # the static exception file. Tag workflow uses Python 3.12.
-        import tomllib
-
-        with Path("pyproject.toml").open("rb") as metadata:
-            built_version = tomllib.load(metadata)["project"]["version"]
-        if built_version != args.release_version:
-            raise ValueError("release tag does not match source distribution version")
         ok, reason = verify_disposition(
             read_audit(args.disposition_policy),
             python,

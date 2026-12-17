@@ -1,0 +1,90 @@
+---
+title: "Remote enforcement"
+description: "Change how a running agent's hooks act on a finding from the console: enforce, observe or off, per workspace, agent or session, signed and recorded on both sides."
+---
+
+A false positive is blocking an agent mid-task and you are not at its machine. From the console you can move that one session to `observe` for an hour, or release what it has gathered so far, and the agent picks it up on its next tool call. Every change needs a reason, is signed by the console, and lands in two records: the workspace's audit log and the agent's own decision chain.
+
+This works with the [Claude Code](/integrations/claude-code#remote-enforcement) and [Codex](/integrations/codex) hooks, once the agent streams to the console and pins its signing key.
+
+## Modes
+
+| Mode | What the hook does |
+|---|---|
+| `enforce` | Denies or asks on a verdict. The default. |
+| `observe` | Records every verdict in the chain; never denies or asks. |
+| `off` | Evaluates nothing. Content read while off is never scanned. |
+
+The model never sees which mode is in force. A denial reads `agentegrity.denied:<code>` in every mode, with no scope, reason or admin attached.
+
+<Warning>
+`off` is a blind spot, not a pause. A file the agent reads while off is never scanned, so it cannot inform a verdict after the session returns to `enforce`. Use `observe` to diagnose a false positive; it keeps the record.
+</Warning>
+
+## Scopes
+
+A policy applies to the workspace, one agent or one session. The most specific live policy wins: a session policy over its agent's, an agent's over the workspace's. When none is live, the agent uses its own `AGENTEGRITY_HOOK_MODE`.
+
+| Policy | Expiry |
+|---|---|
+| `off`, at any scope | Always expires. One hour unless you pick otherwise; at most 7 days. |
+| `observe` on a session | Always expires, on the same terms. |
+| `enforce` anywhere, `observe` on an agent or the workspace | Never, unless you pick one; at most 7 days. |
+
+So nothing stays off indefinitely: an admin who wants a longer window sets it again, with a new reason.
+
+**Inherit** clears a scope's policy, so the next broader scope decides. An agent can be given a policy before it has reported its first session.
+
+The session and agent pages show the policy in force, which scope it comes from, each scope's own setting, and its history. The workspace scope is set through the API (`PUT /enforcement/workspace`); it shows on every agent and session page as the broadest layer.
+
+## Who can change it
+
+Everyone in the workspace can read the policy. Only admins change it, and every change needs a reason of up to 500 characters.
+
+Turning any scope `off` asks for your password, and your two-step code when two-step sign-in is on, before anything is written. A stolen console session cookie alone cannot switch an agent off.
+
+## Release
+
+**Release content** on a session page tells the agent to drop the tool output and reasoning it has gathered so far, once. An earlier finding in that content then stops blocking later calls. The mode does not change, and the release is recorded like any other change.
+
+## How a change reaches the agent
+
+The console signs each policy with its own Ed25519 key, separate from the attestation key, and returns it on the responses to the session start and every event the agent streams. A hook that has heard nothing for 30 seconds asks for it (`GET /sessions/{id}/policy`). Before switching, the hook writes a `policy_change` record to its chain and streams it; the session page shows that as **Agent reports**, so you can tell a change that was sent from one that was applied.
+
+The hook refuses a policy that:
+
+- is not signed by a key pinned in its `AGENTEGRITY_POLICY_KEYS`;
+- names another session;
+- uses a version, scope or mode it does not know;
+- is older than the one it holds;
+- sets `off` with no expiry, or one more than 7 days after it was signed.
+
+So an ingest token, which the agent can read, cannot weaken enforcement, and a captured earlier policy cannot be replayed. If the console stops answering, the last accepted policy holds until it expires, measured on the agent's machine.
+
+<Note>
+Remote enforcement does not defend against the agent itself. An agent that can edit its own hook configuration or environment can turn the hook off without the console. Run agents with the least access to their own configuration that their task allows.
+</Note>
+
+## Set it up
+
+Remote enforcement is off until the console has a signing key. Without one, the enforcement pages say so, the API answers `503 enforcement_unconfigured`, and no policy is sent to any agent.
+
+1. Generate an Ed25519 key and give it to the API as `ENFORCEMENT_SIGNING_KEY` (PEM) or `ENFORCEMENT_SIGNING_KEY_PATH`:
+
+   ```bash
+   openssl genpkey -algorithm ed25519 -out enforcement.pem
+   ```
+
+2. Read the public key from `GET /api/enforcement/public-key` and pin its `public_key_hex` on each agent machine:
+
+   ```bash
+   export AGENTEGRITY_POLICY_KEYS=<public_key_hex>
+   ```
+
+   Pin it once, from a source you trust. A hook that fetches the key on every start trusts whoever answers.
+
+3. To rotate, pin the new key next to the old one (`AGENTEGRITY_POLICY_KEYS=<new>,<old>`), switch the console to the new private key, and list the old public key PEM in `ENFORCEMENT_PUBLIC_KEYS` so the public-key endpoint keeps showing it as retired. Remove the old key from agents once every session started before the switch has ended.
+
+## Audit
+
+Each change writes `enforcement.set`, `enforcement.clear` or `enforcement.release` to the [audit log](/pro/governance#audit-log), with the scope, old and new mode, expiry, reason and whether it was stepped up. The agent's `policy_change` record carries the signed policy itself, so the chain shows which admin changed the mode and why, verifiable without the console.

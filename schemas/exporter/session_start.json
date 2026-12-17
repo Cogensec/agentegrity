@@ -13,7 +13,7 @@
     },
     "adapter_name": {
       "type": "string",
-      "description": "One of claude, langchain, openai_agents, crewai, google_adk, or a custom _name set by a downstream adapter subclass."
+      "description": "One of claude, claude_code, codex, langchain, openai_agents, crewai, google_adk, autogen, agno, bedrock_agents, or a custom _name set by a downstream adapter subclass."
     },
     "profile": {
       "$ref": "common.json#/$defs/AgentProfile"

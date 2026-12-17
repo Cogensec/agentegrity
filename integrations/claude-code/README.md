@@ -65,7 +65,7 @@ Environment variables, all optional, shared with the Codex plugin:
 
 | Variable | Default | Effect |
 |---|---|---|
-| `AGENTEGRITY_HOOK_MODE` | `enforce` | `alert` records verdicts but never blocks or asks |
+| `AGENTEGRITY_HOOK_MODE` | `enforce` | `observe` (or its older name `alert`) records verdicts but never blocks or asks; `off` evaluates nothing |
 | `AGENTEGRITY_HOOK_DISABLED` | unset | `1` disables the hook entirely |
 | `AGENTEGRITY_RISK_TIER` | `high` | Profile risk tier for governance gating |
 | `AGENTEGRITY_HOOK_DIR` | `~/.agentegrity` | Root for `<host>/<session>.chain.json` |

@@ -1,0 +1,80 @@
+{
+  "description": "Shared contract vector for signed enforcement policies. Test key only: the seed is public.",
+  "signing_prefix": "agentegrity.enforcement_policy.v1\n",
+  "private_key_seed_hex": "0f9683d06105e28e9348013b141c8c72e57c061d569e1432766409fbb9020045",
+  "public_key_hex": "310f5b4f163a498d00e754c8fe5144092902f4d00e29ca8615633f77868b1d1e",
+  "key_id": "d1898241109ad074",
+  "signed_bytes_sha256": "dda32936c6f46ea4716be117db1bd2b4668ece3916172756f44c9c7c5b746322",
+  "signed_policy": {
+    "envelope": {
+      "v": 1,
+      "type": "agentegrity.enforcement_policy",
+      "key_id": "d1898241109ad074",
+      "org_id": "org-0001",
+      "session_id": "5e55a0d1c0ffee0000000000000000aa",
+      "agent_id": "payments-repo",
+      "epoch": 42,
+      "issued_at": "2026-12-07T10:00:00Z",
+      "policies": [
+        {
+          "scope": "workspace",
+          "mode": "enforce",
+          "version": 7,
+          "set_at": "2026-12-01T09:00:00Z",
+          "expires_at": null,
+          "set_by": {
+            "user_id": "u-0001",
+            "email": "ana@example.com"
+          },
+          "reason": "Baseline for the workspace"
+        },
+        {
+          "scope": "agent",
+          "mode": "observe",
+          "version": 30,
+          "set_at": "2026-12-06T16:00:00Z",
+          "expires_at": null,
+          "set_by": {
+            "user_id": "u-0001",
+            "email": "ana@example.com"
+          },
+          "reason": "Tuning the se\u00f1al detectors on this repo"
+        },
+        {
+          "scope": "session",
+          "mode": "off",
+          "version": 41,
+          "set_at": "2026-12-07T09:59:00Z",
+          "expires_at": "2026-12-07T11:00:00Z",
+          "set_by": {
+            "user_id": "u-0001",
+            "email": "ana@example.com"
+          },
+          "reason": "Stuck on a README false positive, see INC-212"
+        }
+      ],
+      "release": {
+        "version": 42,
+        "set_at": "2026-12-07T10:00:00Z",
+        "set_by": {
+          "user_id": "u-0001",
+          "email": "ana@example.com"
+        },
+        "reason": "Clear the poisoned context"
+      }
+    },
+    "signature": "c8fd3e02df96a56fe2bb4500ad036dac1a91e027ecb7505dc33e6d12b7a8524fc2b0a3ba919ca7e771634718f231badb7628ca784095b5ff1f22d7b8b9f9b806"
+  },
+  "resolved_at": {
+    "now": "2026-12-07T10:30:00Z",
+    "mode": "off",
+    "scope": "session",
+    "policy_version": 41
+  },
+  "resolved_after_session_expiry": {
+    "now": "2026-12-07T11:00:01Z",
+    "mode": "observe",
+    "scope": "agent",
+    "policy_version": 30
+  }
+}

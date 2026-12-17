@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 from pathlib import Path
 
 import pytest
@@ -231,7 +232,15 @@ def test_duplicate_declaration_is_idempotent(monkeypatch):
 # --- opt-in environment sweep ---
 
 
-def test_declare_from_env_is_opt_in_and_prefixed(monkeypatch):
+@pytest.fixture
+def isolated_openai_env(monkeypatch):
+    # Never fingerprint real runner credentials in synthetic prefix tests.
+    for name in tuple(os.environ):
+        if name.startswith("OPENAI_"):
+            monkeypatch.delenv(name)
+
+
+def test_declare_from_env_is_opt_in_and_prefixed(monkeypatch, isolated_openai_env):
     monkeypatch.setenv(ENV_FINGERPRINT_KEY, KEY)
     monkeypatch.setenv("OPENAI_API_KEY", SECRET)
     monkeypatch.setenv("UNRELATED_SETTING", "not-a-secret")
@@ -243,7 +252,7 @@ def test_declare_from_env_is_opt_in_and_prefixed(monkeypatch):
     assert declared[0].fingerprint == fingerprint(SECRET, key=KEY)
 
 
-def test_declare_from_env_records_names_not_values(monkeypatch):
+def test_declare_from_env_records_names_not_values(monkeypatch, isolated_openai_env):
     monkeypatch.setenv(ENV_FINGERPRINT_KEY, KEY)
     monkeypatch.setenv("OPENAI_API_KEY", SECRET)
 
@@ -445,7 +454,7 @@ def test_no_key_emits_no_event(monkeypatch):
     assert sink.declared() == []
 
 
-def test_declare_from_env_emits_one_event_per_credential(monkeypatch):
+def test_declare_from_env_emits_one_event_per_credential(monkeypatch, isolated_openai_env):
     monkeypatch.setenv(ENV_FINGERPRINT_KEY, KEY)
     monkeypatch.setenv("OPENAI_API_KEY", SECRET)
     adapter = _adapter()

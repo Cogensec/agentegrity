@@ -188,3 +188,40 @@ def test_usage_from_a_later_release_validates(
     summary["usage"]["field_added_later"] = 1
     summary["usage"]["by_model"]["m"]["field_added_later"] = 1
     session_end_validator.validate({"session_id": a.session_id, "summary": summary})
+
+
+# ---------------------------------------------------------------------------
+# Remote enforcement: the signed policy Pro returns and the change the client streams.
+# ---------------------------------------------------------------------------
+
+_POLICY_VECTOR = Path(__file__).parent / "fixtures" / "enforcement_policy_contract_v1.json"
+
+
+@pytest.fixture(scope="module")
+def policy_schema() -> dict[str, Any]:
+    return _load("policy.json")
+
+
+def test_the_contract_vector_is_a_valid_signed_policy(policy_schema: dict[str, Any]) -> None:
+    vector = json.loads(_POLICY_VECTOR.read_text())
+    Draft202012Validator(policy_schema).validate(vector["signed_policy"])
+    response = {"ok": True, "session_id": "s", "policy": vector["signed_policy"]}
+    Draft202012Validator(
+        {**policy_schema, "$ref": "#/$defs/SessionStartResponse"}).validate(response)
+
+
+def test_off_without_an_expiry_does_not_validate(policy_schema: dict[str, Any]) -> None:
+    signed = json.loads(_POLICY_VECTOR.read_text())["signed_policy"]
+    (off,) = [p for p in signed["envelope"]["policies"] if p["mode"] == "off"]
+    off["expires_at"] = None
+    assert not Draft202012Validator(policy_schema).is_valid(signed)
+
+
+def test_a_policy_change_event_validates(
+    policy_schema: dict[str, Any], event_validator: Draft202012Validator,
+) -> None:
+    data = {"change": "mode", "cause": "expiry", "old_mode": "observe", "new_mode": "enforce",
+            "scope": None, "policy_version": None, "epoch": 42}
+    Draft202012Validator({**policy_schema, "$ref": "#/$defs/PolicyChangeData"}).validate(data)
+    event = FrameworkEvent(event_type="policy_change", adapter_name="claude_code", data=data)
+    event_validator.validate({"session_id": "a" * 32, "event": event.to_dict()})

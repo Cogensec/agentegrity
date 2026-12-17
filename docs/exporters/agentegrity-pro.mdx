@@ -54,7 +54,9 @@ Use one method or the other. If `AGENTEGRITY_TOKEN` and a URL are also set, the 
 
 ## How delivery works
 
-The exporter never sends from the agent's thread. Each callback puts a request on a FIFO queue, and one background daemon thread per exporter POSTs them in order with the standard library's `urllib`.
+The exporter never sends from the agent's thread. Each callback puts a request on a FIFO queue, and one background daemon thread per exporter sends them in order with the standard library's `urllib`.
+
+**Policies.** Responses to the session start, events and `GET /sessions/{id}/policy` may carry a signed enforcement policy. The exporter reads up to 1 MiB of those responses and hands the policy to whoever set `on_policy`, which for the hook runtime verifies it against `AGENTEGRITY_POLICY_KEYS`. The exporter itself trusts nothing in a response. See [Remote enforcement](/pro/enforcement).
 
 **Ordering.** The adapter schedules exporter callbacks without awaiting them, so `on_session_start` and the first `on_event` can complete in either order. The ingest API rejects an event for a session it has not seen (`404`), so a single ordered worker is what guarantees the session exists before its events arrive.
 
