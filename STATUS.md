@@ -93,7 +93,7 @@ framework itself, with an offline model.
 | `@agentegrity/openai-agents` | ✅ | PEER_TO_PEER (incremental) | OpenAI Agents JS SDK. `instrument(runner)` listens on the `Runner`'s lifecycle events. `agent_start` seeds PEER_TO_PEER; each `agent_handoff` appends the target as a PEER via `setTopology` (emits `topology_change`). |
 | `@agentegrity/crewai`      |   ✅   | HUB_SPOKE / HIERARCHICAL_DAG | CrewAI TypeScript (`@crewai-ts/core`, Node 22+). `instrument(crewaiEventBus, { crew })` subscribes to the event bus and walks `crew.agents` to declare topology: sequential process → HUB_SPOKE; hierarchical → HIERARCHICAL_DAG with SUPERVISOR/WORKER. |
 | `@agentegrity/google-adk`  |   ✅   | HIERARCHICAL_DAG | Google ADK for TypeScript (`@google/adk`). `instrument(agent)` adds callbacks ahead of the user's on the agent and every agent reachable through `subAgents` or agent tools. SequentialAgent / ParallelAgent / LoopAgent → HIERARCHICAL_DAG; plain Agent stays single-agent. |
-| `@agentegrity/vercel-ai`   |   ✅   | n/a | TS-native; the AI SDK's OpenTelemetry tracer surface for AI SDK 3 to 6, and `registerTelemetry(telemetry())` for AI SDK 7. Single-agent by framework design (no multi-agent primitive in the AI SDK). Pinning test asserts no topology. |
+| `@agentegrity/vercel-ai`   |   ✅   | n/a | TS-native; the AI SDK's OpenTelemetry tracer surface for AI SDK 6, and `registerTelemetry(telemetry())` for AI SDK 7. Single-agent by framework design (no multi-agent primitive in the AI SDK). Pinning test asserts no topology. |
 
 ## Approval & Alerting
 

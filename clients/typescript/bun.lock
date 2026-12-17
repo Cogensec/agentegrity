@@ -132,7 +132,7 @@
         "zod": "^4",
       },
       "peerDependencies": {
-        "ai": ">=3.4.10",
+        "ai": "^6.0.311 || ^7.0.147",
       },
       "optionalPeers": [
         "ai",

@@ -72,7 +72,7 @@ for (const [range, patched] of [
 // Deliberately not a passing verdict for undici 5 / Busboy 2. These remain
 // upstream-constrained optional dev dependencies and a separate release gate.
 if (scan("undici").some((v) => tuple(v)[0] === 5)) {
-  console.log("! Legacy undici 5.x present (AI SDK v5 test path); unresolved");
+  failures.push("Undici 5 is restricted to isolated legacy research");
 }
 
 if (failures.length) {

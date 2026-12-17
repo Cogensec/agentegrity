@@ -169,7 +169,7 @@ def verify_disposition(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--pip-audit", required=True, type=Path)
-    parser.add_argument("--npm-audit", required=True, type=Path)
+    parser.add_argument("--npm-audit", required=True, type=Path, action="append")
     parser.add_argument("--disposition-policy", type=Path)
     parser.add_argument("--npm-installed", type=Path)
     parser.add_argument("--fixture-manifest", type=Path)
@@ -186,12 +186,17 @@ def main(argv: list[str] | None = None) -> int:
             if built_version != args.release_version:
                 raise ValueError("release tag does not match source distribution version")
         python = python_advisories(read_audit(args.pip_audit))
-        npm_report = read_audit(args.npm_audit)
-        npm = npm_advisories(npm_report)
-        # Strict per-advisory matching is required when claiming an approved
-        # exception. Without one, any reported package is blocked outright.
+        if len(set(args.npm_audit)) != len(args.npm_audit):
+            raise ValueError("duplicate npm audit input")
+        if args.disposition_policy and len(args.npm_audit) != 1:
+            raise ValueError("historical policy cannot cover multiple SDKs")
         print(f"CrewAI optional Python: {len(python)} advisory entries")
-        print(f"Legacy AI SDK v5: {len(npm)} affected npm packages")
+        npm: list[str] = []
+        for path in args.npm_audit:
+            npm_report = read_audit(path)
+            findings = npm_advisories(npm_report)
+            print(f"{path}: {len(findings)} affected npm packages")
+            npm.extend(findings)
         for item in python + npm:
             print("  " + item)
         if not python and not npm:

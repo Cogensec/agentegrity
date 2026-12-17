@@ -200,3 +200,19 @@ def test_clean_reports_still_require_the_correct_tag(tmp_path: Path) -> None:
         {"name": "crewai", "version": "1.15.52", "vulns": []},
     ]}, {"vulnerabilities": {}})
     assert gate.main([*args, "--release-version", "999.0.0"]) == 2
+
+
+@pytest.mark.parametrize("second,expected", [
+    ({"vulnerabilities": {}}, 0),
+    ({"vulnerabilities": {"sample": {"severity": "high"}}}, 1),
+    ({"error": "scanner failed"}, 2),
+])
+def test_every_supported_sdk_report_is_checked(tmp_path: Path, second: dict, expected: int) -> None:
+    args = _reports(tmp_path, {"dependencies": [
+        {"name": "crewai", "version": "1.15.52", "vulns": []},
+    ]}, {"vulnerabilities": {}})
+    other = tmp_path / "second.json"
+    other.write_text(json.dumps(second))
+    assert gate.main([*args, "--npm-audit", str(other)]) == expected
+    assert gate.main([*args, "--npm-audit", args[-1]]) == 2
+    assert gate.main([*args, "--npm-audit", str(tmp_path / "missing.json")]) == 2

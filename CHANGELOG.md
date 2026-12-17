@@ -10,6 +10,15 @@ describes proposed integrations, not guarantees of shipped support.
 
 ## [Unreleased]
 
+### Breaking
+
+- `@agentegrity/vercel-ai` now requires `ai@^6.0.311` or `ai@^7.0.147` when
+  that optional peer is installed. Support for AI SDK 3, 4 and 5 ends with
+  this release. SDK 6 retains the per-call tracer. SDK 7 uses a single global
+  telemetry registration and needs Node 22+. Follow the
+  [migration steps](clients/typescript/packages/vercel-ai/README.md).
+  The private v5 compatibility and HTTP experiments remain research-only.
+
 ### Added
 
 - **Universal Agent Integrity (v0.14.0 candidate).** Opt-in Python host observation,

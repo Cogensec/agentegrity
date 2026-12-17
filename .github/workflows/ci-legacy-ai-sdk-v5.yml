@@ -1,4 +1,4 @@
-name: Legacy AI SDK v5 compatibility (isolated)
+name: Legacy AI SDK v5 research (unsupported, isolated)
 
 # Purposefully excluded from the main Bun workspace and release artifact.
 # AI SDK v5 depends on legacy Undici and Busboy with known advisories.
@@ -42,7 +42,7 @@ jobs:
       - name: Run retained real AI SDK v5 behavior tests
         working-directory: clients/typescript/compat/ai-sdk-v5
         run: npm test
-      - name: Audit legacy fixture (advisory; see issue 97)
+      - name: Record unsupported legacy dependency findings
         working-directory: clients/typescript/compat/ai-sdk-v5
         continue-on-error: true
         run: npm audit --audit-level=high --no-package-lock

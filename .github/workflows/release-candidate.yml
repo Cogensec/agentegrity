@@ -24,6 +24,7 @@ on:
       - "scripts/registry_version_policy.mjs"
       - "scripts/registry_version_policy.test.mjs"
       - "scripts/verify_release_dependency_audits.py"
+      - "scripts/audit_supported_ai_sdks.sh"
       - "docs/releases/v0.14.0-candidate.md"
   workflow_dispatch: {}
 
@@ -135,32 +136,15 @@ jobs:
           python-version: "3.12"
       - uses: actions/setup-node@v7
         with:
-          node-version: "20"
+          node-version: "22"
       - name: Install optional CrewAI framework and audit tool
         run: python -m pip install -e ".[crewai]" pip-audit
       - name: Collect CrewAI dependency audit
         run: |
           mkdir -p security-evidence
           pip-audit --skip-editable --format json --output security-evidence/python-crewai.json || true
-      - name: Install isolated legacy AI SDK v5 fixture
-        working-directory: clients/typescript/compat/ai-sdk-v5
-        run: npm install --ignore-scripts --no-package-lock
-      - name: Collect legacy SDK dependency audit
-        working-directory: clients/typescript/compat/ai-sdk-v5
-        run: npm audit --json --no-package-lock > ../../../../security-evidence/ai-sdk-v5-npm.json || true
-      - name: Snapshot the exact installed vulnerable legacy npm versions
-        working-directory: clients/typescript/compat/ai-sdk-v5
-        run: |
-          node - <<'NODE' > ../../../../security-evidence/ai-sdk-v5-installed.json
-          const fs = require("node:fs");
-          const packages = ["ai5", "undici", "@fastify/busboy"];
-          const versions = {};
-          for (const name of packages) {
-            const manifest = JSON.parse(fs.readFileSync(`node_modules/${name}/package.json`, "utf8"));
-            versions[name] = manifest.version;
-          }
-          process.stdout.write(JSON.stringify(versions));
-          NODE
+      - name: Audit supported AI SDK 6 and 7 dependency trees
+        run: bash scripts/audit_supported_ai_sdks.sh
       - name: Rehearse hard gate and preserve vulnerability verdict
         id: security-verdict
         run: |
@@ -168,7 +152,8 @@ jobs:
           set +e
           python scripts/verify_release_dependency_audits.py \
             --pip-audit security-evidence/python-crewai.json \
-            --npm-audit security-evidence/ai-sdk-v5-npm.json \
+            --npm-audit security-evidence/ai-sdk-v6/audit.json \
+            --npm-audit security-evidence/ai-sdk-v7/audit.json \
             --release-version "$RELEASE_VERSION" 2>&1 | tee security-evidence/disposition-verdict.txt
           results=("${PIPESTATUS[@]}")
           set -e

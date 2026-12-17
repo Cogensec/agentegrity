@@ -205,7 +205,7 @@ Agentegrity offers **eight Python framework adapters** and **six TypeScript fram
 | AutoGen | ✓ | — |
 | Agno | ✓ | — |
 | AWS Bedrock Agents | ✓ | — |
-| Vercel AI SDK | — | ✓ |
+| Vercel AI SDK | — | [6 and 7 (v0.14 migration)](clients/typescript/packages/vercel-ai/README.md) |
 
 | Capability | Python adapters | TypeScript packages |
 | --- | --- | --- |

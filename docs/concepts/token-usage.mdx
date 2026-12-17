@@ -89,7 +89,7 @@ The schema allows additional fields on `SessionUsage` and on each per-model entr
 - The transcript starts after a compaction that dropped earlier history.
 - A request never got its final usage line. Claude Code sometimes omits it for subagent requests.
 - The counts were reconstructed from running totals. Codex builds without `token_usage_record` lines report usage only as running totals.
-- On AI SDK 5, generate spans drop the cache-read count, so those calls are marked incomplete.
+- Historical v5 traces may lack cache-read counts. The v0.14 adapter supports AI SDK 6 and 7.
 
 ## Deduplication
 
@@ -142,7 +142,7 @@ A transcript replaced while no daemon ran (for example, a cloud session resuming
 | `@agentegrity/langchain` | `provider_response` | `handleLLMEnd`, keyed by run id, with `llmOutput.tokenUsage` as a fallback |
 | `@agentegrity/crewai` | `provider_response` | `llm_call_completed` per `call_id`. A call without its own usage is counted from the growth of the client's running total |
 | `@agentegrity/google-adk` | `provider_response` | `afterModelCallback`, final responses only |
-| `@agentegrity/vercel-ai` | `provider_response` | AI SDK 3 to 6: the `ai.usage.*` attributes of each model-call span. AI SDK 7: `onLanguageModelCallEnd` through `telemetry()`, keyed by response id |
+| `@agentegrity/vercel-ai` | `provider_response` | AI SDK 6: the `ai.usage.*` attributes of each model-call span. AI SDK 7: `onLanguageModelCallEnd` through `telemetry()`, keyed by response id |
 
 Each integration converts its provider's cache and reasoning conventions to the inclusive definition above. The per-integration normalization rules are in [spec/token-usage.md](https://github.com/Cogensec/agentegrity/blob/main/spec/token-usage.md).
 

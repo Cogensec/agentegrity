@@ -31,6 +31,13 @@ for (const name of names) {
   if (name !== "client" && pkg.dependencies?.["@agentegrity/client"] !== version) {
     throw new Error(`${name}: internal client pin must be ${version}`);
   }
+  if (name === "vercel-ai" && (
+    pkg.peerDependencies?.ai !== "^6.0.311 || ^7.0.147" ||
+    pkg.peerDependenciesMeta?.ai?.optional !== true ||
+    pkg.dependencies?.ai || pkg.dependencies?.ai5
+  )) {
+    throw new Error("Vercel AI SDK peer must match the audited support matrix");
+  }
   const output = execFileSync(
     "npm", ["pack", "--dry-run", "--json", "--ignore-scripts"],
     { cwd: dir, encoding: "utf8", timeout: 90_000 },
