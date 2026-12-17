@@ -2,8 +2,28 @@ name: Release
 
 on:
   push:
+    # A change on main only verifies trust. GitHub ignores path filters on tag pushes.
+    branches: [main]
+    paths:
+      - ".github/workflows/release.yml"
+      - "scripts/check_npm_oidc.mjs"
     tags:
       - "v*.*.*"
+
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Check npm trust or finish the existing Python 0.14.0 release"
+        type: choice
+        required: true
+        default: verify
+        options:
+          - verify
+          - recover-npm-0.14.0
+
+concurrency:
+  group: agentegrity-release-${{ github.ref_type == 'tag' && github.ref_name || inputs.mode || 'verify' }}
+  cancel-in-progress: false
 
 # Default token is read-only. Registry publication uses explicitly scoped
 # OIDC permissions in its dedicated environment-gated jobs.
@@ -11,7 +31,53 @@ permissions:
   contents: read
 
 jobs:
+  npm-auth-preflight:
+    if: >-
+      github.repository == 'Cogensec/agentegrity' &&
+      (github.ref == 'refs/heads/main' ||
+       (github.event_name == 'push' && github.ref_type == 'tag'))
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      version: ${{ steps.target.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Select release or verify only
+        id: target
+        env:
+          MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == tag ]]; then
+            version="${GITHUB_REF_NAME#v}"
+            [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          elif [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$MODE" == recover-npm-0.14.0 ]]; then
+            # The original Python release already succeeded. Never retag or
+            # publish changed TypeScript inputs under the same version.
+            git fetch --no-tags --depth=1 origin refs/tags/v0.14.0
+            test "$(git rev-parse 'FETCH_HEAD^{commit}')" = 18c6dcc89d043a815c14136743d175e7202fe842
+            git diff --exit-code --quiet FETCH_HEAD HEAD -- clients/typescript pyproject.toml
+            version=0.14.0
+          else
+            echo "Checking trust only. No release selected."
+            exit 0
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Verify npm OIDC exchange for every package without uploading
+        run: node scripts/check_npm_oidc.mjs
+
   test:
+    needs: npm-auth-preflight
+    if: needs.npm-auth-preflight.outputs.version != ''
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -68,6 +134,8 @@ jobs:
 
   # Run the real SDK 6 tracer and SDK 7 registration tests. SDK 7 needs Node 22.
   supported-ai-sdk-tests:
+    needs: npm-auth-preflight
+    if: needs.npm-auth-preflight.outputs.version != ''
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -93,6 +161,8 @@ jobs:
 
   # Audit the optional CrewAI install and supported Vercel SDK floor versions.
   optional-dependency-security-gate:
+    needs: npm-auth-preflight
+    if: needs.npm-auth-preflight.outputs.version != ''
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -120,7 +190,9 @@ jobs:
             --pip-audit security-evidence/python-crewai.json \
             --npm-audit security-evidence/ai-sdk-v6/audit.json \
             --npm-audit security-evidence/ai-sdk-v7/audit.json \
-            --release-version "${GITHUB_REF_NAME#v}"
+            --release-version "$RELEASE_VERSION"
+        env:
+          RELEASE_VERSION: ${{ needs.npm-auth-preflight.outputs.version }}
       - name: Retain release-security evidence, even on failure
         if: always()
         uses: actions/upload-artifact@v7
@@ -129,48 +201,8 @@ jobs:
           path: security-evidence/
           retention-days: 30
 
-  # Validate the current npm publish credential *before* PyPI registration.
-  # Without this, a rotated/expired NPM_TOKEN can leave the Python release
-  # artifacts published while all seven npm package uploads fail.
-  # Environment-level NPM_TOKEN secrets are available only in this scope.
-  # A successful whoami validates authentication, NOT per-package publish
-  # permission or eventual registry availability. Trusted publishing (OIDC)
-  # is still the preferred follow-up once the seven packages are configured.
-  npm-auth-preflight:
-    needs: build-npm
-    runs-on: ubuntu-latest
-    environment:
-      name: npm
-      url: https://www.npmjs.com/package/@agentegrity/client
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: "20"
-          registry-url: "https://registry.npmjs.org"
-          package-manager-cache: false
-      - name: Test npm release-version collision policy
-        run: node --test scripts/registry_version_policy.test.mjs
-      - name: Reject npm package version conflicts before any Python upload
-        run: node scripts/check_registry_release_versions.mjs
-      - name: Require a currently valid npm publish token
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        shell: bash
-        run: |
-          if [[ -z "${NODE_AUTH_TOKEN}" ]]; then
-            echo "::error::NPM_TOKEN is missing; block the release before TestPyPI"
-            exit 1
-          fi
-          if ! npm whoami --registry=https://registry.npmjs.org > /dev/null; then
-            echo "::error::NPM_TOKEN is rejected or expired; block before TestPyPI"
-            exit 1
-          fi
-          echo "npm authentication preflight passed (identity hidden)"
-
   publish-testpypi:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: [build, build-npm, supported-ai-sdk-tests, optional-dependency-security-gate, npm-auth-preflight]
     runs-on: ubuntu-latest
     environment:
@@ -191,6 +223,7 @@ jobs:
           repository-url: https://test.pypi.org/legacy/
 
   publish-pypi:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: publish-testpypi
     runs-on: ubuntu-latest
     environment:
@@ -209,7 +242,7 @@ jobs:
         uses: pypa/gh-action-pypi-publish@release/v1
 
   build-npm:
-    needs: build
+    needs: [build, npm-auth-preflight]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -242,39 +275,53 @@ jobs:
       - name: Verify every npm package contains compiled code and types
         run: node scripts/check_release_npm.mjs
 
+      - name: Test version collision policy and OIDC error handling
+        run: node --test scripts/registry_version_policy.test.mjs scripts/check_npm_oidc.test.mjs
+      - name: Reject npm version conflicts before publishing to any registry
+        env:
+          RELEASE_VERSION: ${{ needs.npm-auth-preflight.outputs.version }}
+        run: node scripts/check_registry_release_versions.mjs
       - name: Upload workspace artifact
         uses: actions/upload-artifact@v7
         with:
           name: ts-workspace
-          path: clients/typescript/
+          path: clients/typescript/packages/
+          if-no-files-found: error
 
   publish-npm-client:
-    needs: [publish-pypi, build-npm]
+    needs: [publish-pypi, build-npm, supported-ai-sdk-tests, optional-dependency-security-gate]
+    # Only the explicit main-branch npm recovery may skip the Python uploads.
+    if: >-
+      !cancelled() &&
+      needs.build-npm.result == 'success' &&
+      needs.supported-ai-sdk-tests.result == 'success' &&
+      needs.optional-dependency-security-gate.result == 'success' &&
+      (needs.publish-pypi.result == 'success' ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+        inputs.mode == 'recover-npm-0.14.0' && needs.publish-pypi.result == 'skipped'))
     runs-on: ubuntu-latest
     environment:
       name: npm
       url: https://www.npmjs.com/package/@agentegrity/client
     permissions:
-      contents: read
       id-token: write
     steps:
       - name: Download workspace artifact
         uses: actions/download-artifact@v8
         with:
           name: ts-workspace
-          path: clients/typescript/
+          path: clients/typescript/packages/
       - uses: actions/setup-node@v7
         with:
-          node-version: "20"
-          registry-url: "https://registry.npmjs.org"
+          node-version: "24"
+          package-manager-cache: false
       - name: Publish @agentegrity/client
-        run: npm publish --access public
+        run: npm publish --ignore-scripts --access public --provenance
         working-directory: clients/typescript/packages/client
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
   publish-npm-adapters:
-    needs: [publish-pypi, build-npm, publish-npm-client]
+    needs: publish-npm-client
+    if: "!cancelled() && needs.publish-npm-client.result == 'success'"
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -290,20 +337,17 @@ jobs:
       name: npm
       url: https://www.npmjs.com/package/@agentegrity/${{ matrix.package }}
     permissions:
-      contents: read
       id-token: write
     steps:
       - name: Download workspace artifact
         uses: actions/download-artifact@v8
         with:
           name: ts-workspace
-          path: clients/typescript/
+          path: clients/typescript/packages/
       - uses: actions/setup-node@v7
         with:
-          node-version: "20"
-          registry-url: "https://registry.npmjs.org"
+          node-version: "24"
+          package-manager-cache: false
       - name: Publish @agentegrity/${{ matrix.package }}
-        run: npm publish --access public
+        run: npm publish --ignore-scripts --access public --provenance
         working-directory: clients/typescript/packages/${{ matrix.package }}
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
