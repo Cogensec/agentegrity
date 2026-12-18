@@ -9,7 +9,7 @@
 <p align="center">
   <a href="https://pypi.org/project/agentegrity/"><img src="https://img.shields.io/pypi/v/agentegrity?label=PyPI" alt="PyPI release"></a>
   <a href="https://www.npmjs.com/package/@agentegrity/client"><img src="https://img.shields.io/npm/v/@agentegrity/client" alt="npm package"></a>
-  <a href="pyproject.toml"><img src="https://img.shields.io/badge/library-v0.14.0--candidate-3E7465" alt="Library version 0.14.0 candidate (not published)"></a>
+  <a href="pyproject.toml"><img src="https://img.shields.io/badge/library-v0.14.0-3E7465" alt="Library version 0.14.0"></a>
   <a href=".github/workflows/ci.yml"><img src="https://github.com/Cogensec/agentegrity/actions/workflows/ci.yml/badge.svg" alt="Continuous integration"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-informational" alt="Apache 2.0"></a>
 </p>
@@ -41,7 +41,7 @@ Use it to **observe** your existing agent, **enforce** task-bound authority at a
 | --- | --- | --- | --- |
 | Detect adversarial signals, drift, and integrity degradation | Constrain supported tool actions using trusted task mandates | Record decisions and reconcile downstream effects | Evaluate continuity, checkpoints, and recovery mechanisms |
 
-**Unreleased v0.14.0 candidate on this review branch.** Do not install this version from registries yet. **v0.13.0 is published** on PyPI and npm (2026-10-21). The Runtime Action Authority APIs are new in v0.13.0, so an installed v0.12.0 does not have them; run `pip install -U agentegrity` to upgrade. See the [changelog](CHANGELOG.md).
+**v0.14.0 is published** on PyPI and npm (2026-12-17). Run `pip install -U agentegrity` to upgrade. It adds a trusted action gateway that checks who set each protected argument before a tool runs, scoped delegation, an MCP `tools/call` wrapper, and remote enforcement for the Claude Code and Codex hooks. **Breaking for Vercel AI SDK users:** `@agentegrity/vercel-ai` now requires AI SDK 6 or 7; see the [migration steps](clients/typescript/packages/vercel-ai/README.md). Hook mode `alert` is now `observe` (`alert` is still accepted). See the [changelog](CHANGELOG.md).
 
 ## See It in Action
 
@@ -53,14 +53,13 @@ An agent has a permitted transfer tool, but its task authorizes only a single sy
 
 The animation is a **replay of the output asserted by the repository's example tests**, not a literal screen recording or a real banking integration. It uses no real accounts, external evidence attestation, or production attack. [Run the exact synthetic example](examples/action_authority_evidence.py).
 
-**Dependency security notice for v0.13.0:** The
-base Python package has no required framework dependencies, but installing
-the optional CrewAI integration or using an AI SDK v5 application can
-introduce known upstream vulnerabilities, including code injection,
-authorization and denial-of-service risks. The temporary
-[distribution-only risk disposition](docs/releases/v0.13.0-risk-disposition.md)
-does **not** approve insecure deployments. Review the advisory and deploy
-with patched upstream components and restricted network boundaries.
+**Dependency security notice for v0.14.0:** The base Python package has no
+required framework dependencies. At release, an isolated CrewAI 1.15.52
+install reported zero Python advisories, and npm audits of AI SDK 6.0.311 and
+7.0.147 returned zero findings. AI SDK 3, 4 and 5, which reported high-severity
+advisories, are no longer supported. These checks cover those versions on the
+release date only, and no advisory exception applies, so audit your own
+dependency tree before you deploy.
 
 ## Quick Start
 
@@ -104,7 +103,7 @@ This hook example uses **measure-only semantics** by default, not automatic tool
 
 ### 2. Enforce an authorized action
 
-The task-scoped Python APIs ship in v0.13.0. Run the offline example against the published package:
+The task-scoped Python APIs ship in v0.13.0 and later. Run the offline example against the published package:
 
 ```bash
 pip install -U agentegrity
