@@ -10,6 +10,8 @@ describes proposed integrations, not guarantees of shipped support.
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-17
+
 ### Breaking
 
 - `@agentegrity/vercel-ai` now requires `ai@^6.0.311` or `ai@^7.0.147` when
@@ -21,11 +23,11 @@ describes proposed integrations, not guarantees of shipped support.
 
 ### Added
 
-- **Universal Agent Integrity (v0.14.0 candidate).** Opt-in Python host observation,
+- **Universal Agent Integrity.** Opt-in Python host observation,
   versioned event and capability schemas, a trusted action gateway with scoped
   delegation, and an MCP tool-call wrapper. The HTTPS sender reports Pro
   acknowledgement separately from independent verification of a downstream effect.
-  See the [candidate notes](docs/releases/v0.14.0-candidate.md) and the offline
+  See the [v0.14.0 release notes](docs/releases/v0.14.0-candidate.md) and the offline
   [banking](examples/banking_gateway_canonical_trace.py) and
   [CRM and commerce](examples/enterprise_commerce_boundaries.py) examples.
 
@@ -1411,7 +1413,8 @@ Severity tags below map to the audit: **Critical**, **High**,
 - Three working examples (`basic_evaluation.py`,
   `runtime_monitoring.py`, `custom_validator.py`).
 
-[Unreleased]: https://github.com/cogensec/agentegrity/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/cogensec/agentegrity/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/cogensec/agentegrity/releases/tag/v0.14.0
 [0.13.0]: https://github.com/cogensec/agentegrity/releases/tag/v0.13.0
 [0.12.0]: https://github.com/cogensec/agentegrity/releases/tag/v0.12.0
 [0.11.0]: https://github.com/cogensec/agentegrity/releases/tag/v0.11.0
