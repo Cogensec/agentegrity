@@ -80,13 +80,13 @@ upgrade as soon as upstream fixed releases are compatible.
 
 ## Supported versions
 
-v0.13.0 was published to PyPI and npm on 2026-10-21. Pre-1.0, only the
+v0.14.0 was published to PyPI and npm on 2026-12-17. Pre-1.0, only the
 latest published minor line receives security backports.
 
 | Version | Supported | Notes |
 |---|:---:|---|
-| 0.14.x | 🧪 | Unpublished source candidate under review. Do not install or assume release support until approved. |
-| 0.13.x | ✅ | Latest published and security-supported line until the v0.14 release is approved. |
+| 0.14.x | ✅ | Latest published and security-supported line. |
+| 0.13.x | ❌ | EOL after the 2026-12-17 v0.14.0 release. |
 | 0.12.x | ❌ | EOL after the 2026-10-21 v0.13.0 release. |
 | 0.11.x | ❌ | EOL after the 2026-10-06 v0.12.0 release. |
 | < 0.11 | ❌ | Not supported. Upgrade to the latest published minor. |

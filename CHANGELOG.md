@@ -10,6 +10,22 @@ describes proposed integrations, not guarantees of shipped support.
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-12-19
+
+The code of v0.14.0, republished with corrected documentation.
+
+### Fixed
+
+- The PyPI page for v0.14.0 showed the release candidate's README: it called
+  v0.14.0 unreleased, said not to install it, and named v0.13.0 as the
+  published release. PyPI cannot change a release's page after upload, so
+  v0.14.1 carries the corrected README. SECURITY.md now supports the 0.14.x
+  line; it still listed 0.14.x as an unpublished candidate.
+- The release workflow now runs `scripts/check_versions.py --release`, which
+  refuses a release whose README, npm package READMEs or SECURITY.md still
+  describe a candidate. The everyday check read the candidate badge
+  `library-v0.14.0--candidate` as v0.14.0, which is how v0.14.0 passed.
+
 ## [0.14.0] - 2026-12-17
 
 ### Breaking
@@ -1413,7 +1429,8 @@ Severity tags below map to the audit: **Critical**, **High**,
 - Three working examples (`basic_evaluation.py`,
   `runtime_monitoring.py`, `custom_validator.py`).
 
-[Unreleased]: https://github.com/cogensec/agentegrity/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/cogensec/agentegrity/compare/v0.14.1...HEAD
+[0.14.1]: https://github.com/cogensec/agentegrity/releases/tag/v0.14.1
 [0.14.0]: https://github.com/cogensec/agentegrity/releases/tag/v0.14.0
 [0.13.0]: https://github.com/cogensec/agentegrity/releases/tag/v0.13.0
 [0.12.0]: https://github.com/cogensec/agentegrity/releases/tag/v0.12.0
