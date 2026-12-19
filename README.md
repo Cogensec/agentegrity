@@ -41,7 +41,7 @@ Use it to **observe** your existing agent, **enforce** task-bound authority at a
 | --- | --- | --- | --- |
 | Detect adversarial signals, drift, and integrity degradation | Constrain supported tool actions using trusted task mandates | Record decisions and reconcile downstream effects | Evaluate continuity, checkpoints, and recovery mechanisms |
 
-**v0.14.1 is published** on PyPI and npm. It is v0.14.0 (2026-12-17) with corrected documentation: v0.14.0's PyPI page still described an unreleased candidate. Run `pip install -U agentegrity` to upgrade. v0.14 adds a trusted action gateway that checks who set each protected argument before a tool runs, scoped delegation, an MCP `tools/call` wrapper, and remote enforcement for the Claude Code and Codex hooks. **Breaking for Vercel AI SDK users:** `@agentegrity/vercel-ai` now requires AI SDK 6 or 7; see the [migration steps](clients/typescript/packages/vercel-ai/README.md). Hook mode `alert` is now `observe` (`alert` is still accepted). See the [changelog](CHANGELOG.md).
+**v0.14.1 is published** on PyPI and npm. It is v0.14.0 (2026-12-17) with corrected documentation; see the [changelog](CHANGELOG.md). Run `pip install -U agentegrity` to upgrade. v0.14 adds a trusted action gateway that checks who set each protected argument before a tool runs, scoped delegation, an MCP `tools/call` wrapper, and remote enforcement for the Claude Code and Codex hooks. **Breaking for Vercel AI SDK users:** `@agentegrity/vercel-ai` now requires AI SDK 6 or 7; see the [migration steps](clients/typescript/packages/vercel-ai/README.md). Hook mode `alert` is now `observe` (`alert` is still accepted). See the [changelog](CHANGELOG.md).
 
 ## See It in Action
 
