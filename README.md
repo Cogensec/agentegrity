@@ -9,7 +9,7 @@
 <p align="center">
   <a href="https://pypi.org/project/agentegrity/"><img src="https://img.shields.io/pypi/v/agentegrity?label=PyPI" alt="PyPI release"></a>
   <a href="https://www.npmjs.com/package/@agentegrity/client"><img src="https://img.shields.io/npm/v/@agentegrity/client" alt="npm package"></a>
-  <a href="pyproject.toml"><img src="https://img.shields.io/badge/library-v0.14.0-3E7465" alt="Library version 0.14.0"></a>
+  <a href="pyproject.toml"><img src="https://img.shields.io/badge/library-v0.14.1-3E7465" alt="Library version 0.14.1"></a>
   <a href=".github/workflows/ci.yml"><img src="https://github.com/Cogensec/agentegrity/actions/workflows/ci.yml/badge.svg" alt="Continuous integration"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-informational" alt="Apache 2.0"></a>
 </p>
@@ -41,7 +41,7 @@ Use it to **observe** your existing agent, **enforce** task-bound authority at a
 | --- | --- | --- | --- |
 | Detect adversarial signals, drift, and integrity degradation | Constrain supported tool actions using trusted task mandates | Record decisions and reconcile downstream effects | Evaluate continuity, checkpoints, and recovery mechanisms |
 
-**v0.14.0 is published** on PyPI and npm (2026-12-17). Run `pip install -U agentegrity` to upgrade. It adds a trusted action gateway that checks who set each protected argument before a tool runs, scoped delegation, an MCP `tools/call` wrapper, and remote enforcement for the Claude Code and Codex hooks. **Breaking for Vercel AI SDK users:** `@agentegrity/vercel-ai` now requires AI SDK 6 or 7; see the [migration steps](clients/typescript/packages/vercel-ai/README.md). Hook mode `alert` is now `observe` (`alert` is still accepted). See the [changelog](CHANGELOG.md).
+**v0.14.1 is published** on PyPI and npm. It is v0.14.0 (2026-12-17) with corrected documentation: v0.14.0's PyPI page still described an unreleased candidate. Run `pip install -U agentegrity` to upgrade. v0.14 adds a trusted action gateway that checks who set each protected argument before a tool runs, scoped delegation, an MCP `tools/call` wrapper, and remote enforcement for the Claude Code and Codex hooks. **Breaking for Vercel AI SDK users:** `@agentegrity/vercel-ai` now requires AI SDK 6 or 7; see the [migration steps](clients/typescript/packages/vercel-ai/README.md). Hook mode `alert` is now `observe` (`alert` is still accepted). See the [changelog](CHANGELOG.md).
 
 ## See It in Action
 

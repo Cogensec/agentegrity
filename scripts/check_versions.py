@@ -11,6 +11,10 @@ Checks:
   - integrations/*/plugin.json               coding-agent plugin manifests
   - SECURITY.md                              supported-versions table
 
+These allow a release-candidate branch's state (a "--candidate" badge, a 🧪
+SECURITY.md line). --release, run only for a tagged release, refuses it
+anywhere PyPI or npm would show it: a registry page is frozen once uploaded.
+
 Mirrors clients/typescript/scripts/check-versions.ts which covers the
 @agentegrity/* npm packages.
 
@@ -19,6 +23,7 @@ Exit code 0 on parity, 1 on drift, 2 on missing canonical version.
 
 from __future__ import annotations
 
+import argparse
 import json
 import re
 import sys
@@ -28,6 +33,12 @@ ROOT = Path(__file__).resolve().parent.parent
 PLUGIN_MANIFESTS = (
     ROOT / "integrations" / "claude-code" / ".claude-plugin" / "plugin.json",
     ROOT / "integrations" / "codex" / "plugin.json",
+)
+# What a release-candidate branch says about itself; v0.14.0 shipped all of it.
+CANDIDATE_WORDING = re.compile(
+    r"unreleased\s+v?\d+\.\d+\.\d+|v?\d+\.\d+\.\d+[\s-]+candidate\b"
+    r"|do not install|not published|review branch",
+    re.IGNORECASE,
 )
 
 
@@ -157,7 +168,42 @@ def check_security_policy(version: str) -> bool:
     return True
 
 
-def main() -> int:
+def registry_readmes() -> list[Path]:
+    """The READMEs PyPI and npm render as the packages' pages."""
+    packages = ROOT / "clients" / "typescript" / "packages"
+    return [ROOT / "README.md", *sorted(packages.glob("*/README.md"))]
+
+
+def check_release_ready(version: str) -> bool:
+    """No candidate state where a registry page shows it: those pages cannot be edited."""
+    good = True
+    readme = read(ROOT / "README.md")
+    if not re.search(rf"library-v{re.escape(version)}-(?!-)", readme):
+        fail(f"README.md badge is not exactly library-v{version}")
+        good = False
+    published = re.findall(r"\*\*v(\d+\.\d+\.\d+) is published\*\*", readme)
+    if published != [version]:
+        fail(f"README.md '**vX.Y.Z is published**' names {published}, not ['{version}']")
+        good = False
+    for path in registry_readmes():
+        for m in CANDIDATE_WORDING.finditer(read(path)):
+            fail(f"{path.relative_to(ROOT)} has candidate wording: '{m.group(0)}'")
+            good = False
+    if re.search(r"^\|[^|]+\| *🧪 *\|", read(ROOT / "SECURITY.md"), re.MULTILINE):
+        fail("SECURITY.md still lists an unpublished candidate line")
+        good = False
+    if good:
+        ok(f"README, npm READMEs and SECURITY.md describe a published v{version}")
+    return good
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Check every version declaration agrees.")
+    parser.add_argument(
+        "--release", action="store_true",
+        help="also refuse candidate state on registry pages; for a tagged release only",
+    )
+    args = parser.parse_args(argv)
     version = canonical_version()
     print(f"canonical version: {version}\n")
     checks = [
@@ -167,6 +213,8 @@ def main() -> int:
         check_plugin_manifests(version),
         check_security_policy(version),
     ]
+    if args.release:
+        checks.append(check_release_ready(version))
     if not all(checks):
         print("\nVersion drift detected. Bump every site together.", file=sys.stderr)
         return 1
