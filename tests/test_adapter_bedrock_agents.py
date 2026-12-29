@@ -105,7 +105,8 @@ def test_strands_tool_lifecycle_success_emits_pre_and_post() -> None:
 
     types = [e.event_type for e in adapter.events]
     # topology_declared from instrument_strands precedes the tool events.
-    assert types == ["topology_declared", "pre_tool_use", "post_tool_use"]
+    assert types == [
+        "topology_declared", "pre_tool_use", "input_recorded", "post_tool_use"]
     assert adapter.events[1].data["tool_name"] == "search"
 
 
@@ -138,7 +139,8 @@ def test_strands_tool_failure_emits_post_tool_use_failure() -> None:
 
     types = [e.event_type for e in adapter.events]
     # topology_declared from instrument_strands precedes the tool events.
-    assert types == ["topology_declared", "pre_tool_use", "post_tool_use_failure"]
+    assert types == [
+        "topology_declared", "pre_tool_use", "input_recorded", "post_tool_use_failure"]
     failure = adapter.events[-1]
     assert "kaboom" in failure.data["error"]
 
@@ -323,6 +325,7 @@ def test_boto3_trace_stream_maps_full_lifecycle() -> None:
         "topology_declared",
         "user_prompt_submit",
         "pre_tool_use",
+        "input_recorded",
         "post_tool_use",
         "stop",
     ]
@@ -350,10 +353,11 @@ def test_boto3_failure_trace_emits_post_tool_use_failure() -> None:
     assert types == [
         "topology_declared",
         "user_prompt_submit",
+        "input_recorded",
         "post_tool_use_failure",
         "stop",
     ]
-    assert adapter.events[2].data["error"] == "kaboom"
+    assert adapter.events[3].data["error"] == "kaboom"
 
 
 def test_boto3_collaborator_invocations_emit_subagent_events() -> None:

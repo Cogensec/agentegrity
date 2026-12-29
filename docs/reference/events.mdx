@@ -140,6 +140,7 @@ The schema lists the known types in its `examples`. Python adapters emit them fr
 | `pre_tool_use` | Before a tool call runs | Yes | The hook payload, typically `tool_name` and `tool_input` |
 | `post_tool_use` | After a tool call returns | Yes | The hook payload, including the tool response |
 | `post_tool_use_failure` | A tool call raised or failed | No | The hook payload, including the error |
+| `input_recorded` | An untrusted input entered the context (Python) | No | A [taint ledger entry](/concepts/attestation): its hash, source, position and threats, never its content |
 | `user_prompt_submit` | A user prompt reaches the agent | Yes | The hook payload, including the prompt |
 | `stop` | The agent finishes a run | Yes | The hook payload plus `usage` when any tokens were recorded |
 | `subagent_start` | A subagent starts | No | The hook payload, including `agent_id` |
@@ -183,6 +184,8 @@ The `summary` in the session end payload is the adapter's `get_summary()`, the s
 | `chain_signatures` | No | Who signed the chain: `none`, `unsigned`, `partially_signed`, `invalid`, `unverifiable`, `signed`, `trusted` or `untrusted`. See below. |
 | `enforce_mode` | Yes | Whether enforcement was on |
 | `decision_records` | No | Decision records in the chain (Python) |
+| `input_records` | No | Untrusted inputs recorded in the taint ledger (Python) |
+| `tainted_inputs` | No | Ledger entries whose own scan found threats (Python) |
 | `chain_records` | No | All records in the chain (Python) |
 | `exporters` | No | Attached sinks, each with a `type` and optional `target`. Never contains credentials. Python only. |
 | `credentials` | No | Declared credentials as `provider`, `label` and HMAC-SHA256 `fingerprint`. Python only. |

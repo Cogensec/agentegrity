@@ -129,7 +129,7 @@ def test_tool_hook_success_maps_to_pre_and_post() -> None:
     assert res.status == "success" and res.result == 5
 
     types = [e.event_type for e in adapter.events]
-    assert types == ["pre_tool_use", "post_tool_use"]
+    assert types == ["pre_tool_use", "input_recorded", "post_tool_use"]
     pre = adapter.events[0]
     assert pre.data["tool_name"] == "add"
     assert pre.data["tool_input"] == {"a": 2, "b": 3}
@@ -147,7 +147,7 @@ def test_tool_hook_failure_maps_to_post_tool_use_failure() -> None:
     assert res.status == "failure"
 
     types = [e.event_type for e in adapter.events]
-    assert types == ["pre_tool_use", "post_tool_use_failure"]
+    assert types == ["pre_tool_use", "input_recorded", "post_tool_use_failure"]
     failure = adapter.events[-1]
     assert failure.data["tool_name"] == "boom"
     assert "kaboom" in failure.data["error"]

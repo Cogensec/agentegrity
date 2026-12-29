@@ -10,6 +10,14 @@ describes proposed integrations, not guarantees of shipped support.
 
 ## [Unreleased]
 
+### Breaking
+
+- **Chains can hold a third record kind, `input`.** Older versions cannot load such a chain: `AttestationChain.from_json` and `agentegrity verify-decisions` fail with `Unknown record_kind: 'input'`. Upgrade whatever reads your chains before the agents that write them. Each tool result now adds one more record to the chain.
+
+### Added
+
+- **Taint ledger.** Every tool output, tool failure, peer message, shared-memory write and broadcast that reaches a Python adapter appends an `InputRecord` to the chain, hash-linked and signed like the rest. It holds the input's SHA-256, its source, the threats found by scanning that input alone, and its position in the run (`tool_use_id`, `tool_call_id`, `invocation_id`, or the LangGraph checkpoint saved before the tool step), never its content. Evaluations scan everything in context together and cannot say which input a threat came from. Exporters receive each entry as an `input_recorded` event (`LedgerEntry` in `schemas/exporter/common.json`), and the summary counts `input_records` and `tainted_inputs`. See [the limits](docs/concepts/attestation.mdx).
+
 ## [0.14.1] - 2026-12-19
 
 The code of v0.14.0, republished with corrected documentation.

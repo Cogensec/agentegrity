@@ -29,6 +29,7 @@ from typing import Callable
 
 import pytest
 
+from agentegrity.adapters.claude import ClaudeAdapter
 from agentegrity.core.evaluator import IntegrityEvaluator
 from agentegrity.core.profile import (
     AgentProfile,
@@ -179,6 +180,19 @@ class TestFullPipelineBudget:
         result = evaluator.evaluate(_profile(), _representative_context())
         assert result.total_latency_ms > 0
         assert result.total_latency_ms < FULL_PIPELINE_P95_MS * 5  # 5x ceiling
+
+
+class TestLedgerBudget:
+    def test_recording_an_input_stays_under_5ms(self) -> None:
+        """One scan of the input plus one record per tool result."""
+        adapter = ClaudeAdapter(profile=_profile())
+        content = "tool output line\n" * 50
+        latencies = []
+        for _ in range(ITERATIONS):
+            start = time.perf_counter()
+            adapter._record_input("tool_output", content, {"tool": "Bash"}, {})
+            latencies.append((time.perf_counter() - start) * 1000)
+        _assert_budget("taint ledger entry", latencies, 5.0)
 
 
 class TestPerfBudgetMetadata:

@@ -20,6 +20,7 @@ from typing import Any
 from agentegrity import __version__
 from agentegrity.core.attestation import AttestationChain
 from agentegrity.core.decision import DecisionRecord
+from agentegrity.core.ledger import InputRecord
 from agentegrity.core.profile import AgentProfile
 from agentegrity.core.telemetry import scoped_telemetry, telemetry_capture
 from agentegrity.hooks import HOSTS, run_hook, serve
@@ -159,6 +160,9 @@ def _report_data(
             row["capture_tier"] = r.capture_tier.value
             if r.decision_point == "approval":
                 approvals.append(_approval_summary(r))
+        elif isinstance(r, InputRecord):
+            row["channel"] = r.channel
+            row["threats"] = len(r.threats)
         records.append(row)
     return {
         "source": path,
@@ -384,6 +388,8 @@ def _verify_decisions(path: str, trusted_key_paths: list[str]) -> int:
         if isinstance(r, DecisionRecord):
             boundary = r.decision_point
             tier = r.capture_tier.value
+        elif isinstance(r, InputRecord):
+            boundary, tier = f"input:{r.channel}", "-"
         else:
             boundary = "attestation"
             tier = "-"
