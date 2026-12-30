@@ -25,7 +25,7 @@
  *                           subagent_start (any other agent)
  *   afterAgentCallback   -> stop / subagent_stop
  *   beforeToolCallback   -> pre_tool_use
- *   afterToolCallback    -> post_tool_use
+ *   afterToolCallback    -> post_tool_use, or post_tool_use_failure when the tool threw
  *   afterModelCallback   -> token usage (final responses; partials skipped)
  */
 
@@ -95,6 +95,7 @@ type Context = {
 };
 type Callback = (...args: any[]) => unknown;
 type Usage = Record<string, unknown>;
+type Tool = { name?: string; runAsync?: (request: { toolContext: object }) => Promise<unknown> };
 
 /** The parts of an ADK agent the adapter touches. */
 export interface AdkAgentLike {
@@ -112,9 +113,36 @@ export interface AdkAgentLike {
 
 const instrumented = new WeakSet<object>();
 const callKeys = new WeakMap<object, string>();
+const watchedTools = new WeakSet<object>();
+/** What each failed tool call threw, by the call's tool context. */
+const thrown = new WeakMap<object, { error: unknown }>();
 
 function prepend(existing: Callback | Callback[] | undefined, ours: Callback): Callback[] {
   return [ours, ...(Array.isArray(existing) ? existing : existing ? [existing] : [])];
+}
+
+/**
+ * Note what a tool throws, then let it through. ADK turns the error into an
+ * ordinary response before the after-tool callbacks see it, and tells only
+ * plugins that the tool threw.
+ */
+function watch(tool: Tool): void {
+  const runAsync = tool.runAsync;
+  if (watchedTools.has(tool) || typeof runAsync !== "function") return;
+  watchedTools.add(tool);
+  // Unlike assignment, this does not throw on a frozen tool.
+  Reflect.defineProperty(tool, "runAsync", {
+    configurable: true,
+    writable: true,
+    value: async (request: { toolContext: object }) => {
+      try {
+        return await runAsync.call(tool, request);
+      } catch (error) {
+        thrown.set(request.toolContext, { error });
+        throw error;
+      }
+    },
+  });
 }
 
 function count(usage: Usage, key: string): number | null {
@@ -176,12 +204,17 @@ function attach(agent: AdkAgentLike, ad: DefaultAdapter, isRoot: boolean): void 
   }
   // Workflow agents have no model or tool callbacks and reject unknown fields.
   if (!("afterModelCallback" in agent)) return;
-  agent.beforeToolCallback = prepend(agent.beforeToolCallback, async ({ tool, args }: { tool: unknown; args: unknown }) => {
+  agent.beforeToolCallback = prepend(agent.beforeToolCallback, async ({ tool, args }: { tool: Tool; args: unknown }) => {
+    watch(tool);
     await ad.emit({ event_type: "pre_tool_use", data: { tool_name: nameOf(tool), tool_input: args ?? {} } });
     return undefined;
   });
-  agent.afterToolCallback = prepend(agent.afterToolCallback, async ({ tool, response }: { tool: unknown; response: unknown }) => {
-    await ad.emit({ event_type: "post_tool_use", data: { tool_name: nameOf(tool), tool_response: response } });
+  agent.afterToolCallback = prepend(agent.afterToolCallback, async ({ tool, response, context }: { tool: Tool; response: unknown; context: object }) => {
+    const tool_name = nameOf(tool);
+    const failure = thrown.get(context);
+    await ad.emit(failure
+      ? { event_type: "post_tool_use_failure", data: { tool_name, error: failure.error instanceof Error ? failure.error.message : String(failure.error) } }
+      : { event_type: "post_tool_use", data: { tool_name, tool_response: response } });
     return undefined;
   });
   agent.afterModelCallback = prepend(agent.afterModelCallback, ({ context, response }: { context: Context; response: { partial?: boolean; usageMetadata?: Usage } }) => {

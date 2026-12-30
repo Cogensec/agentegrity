@@ -35,8 +35,10 @@ console.log(await report());
 | `beforeAgentCallback` | `user_prompt_submit` (the agent you instrumented), `subagent_start` (any other) |
 | `afterAgentCallback` | `stop` / `subagent_stop` |
 | `beforeToolCallback` | `pre_tool_use` (tool name and arguments) |
-| `afterToolCallback` | `post_tool_use` |
+| `afterToolCallback` | `post_tool_use`, or `post_tool_use_failure` when the tool threw |
 | `afterModelCallback` | token usage |
+
+ADK hands a tool's error to the after-tool callbacks as an ordinary response. To tell the two apart, the adapter wraps `runAsync` on each tool an instrumented agent calls, notes what it throws and rethrows it. Live streaming tools do not go through `runAsync`, so their errors are still reported as `post_tool_use`.
 
 Token usage is counted per model call from `usageMetadata`, skipping streamed partial responses, and sent on every `stop` event and in the session summary. The prompt count already includes cached tokens; thinking tokens are added to output and tool-use prompt tokens to input. Live (bidirectional) mode does not run model callbacks, so its usage is not seen.
 
