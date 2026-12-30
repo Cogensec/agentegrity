@@ -10,6 +10,7 @@ and agents wrapped in an ``AgentTool``):
     after_agent_callback   -> stop / subagent_stop
     before_tool_callback   -> pre_tool_use
     after_tool_callback    -> post_tool_use
+    on_tool_error_callback -> post_tool_use_failure
     after_model_callback   -> token usage (final responses; partial chunks skipped)
 
 ADK does not run an agent's after-agent callbacks once it has transferred
@@ -52,9 +53,10 @@ PLUGIN_NAME = "agentegrity"
 # the agent's, in the same task, with the same ToolContext, so agent callbacks
 # skip a call whose context matches instead of evaluating it twice.
 _PLUGIN_HANDLED: ContextVar[Any] = ContextVar("agentegrity_adk_plugin_handled", default=None)
-# The ToolContext of the call this task last denied. ADK still runs after-tool
-# callbacks on the denial it handed the model; that is not a tool result.
-_DENIED: ContextVar[Any] = ContextVar("agentegrity_adk_denied", default=None)
+# The ToolContext of the last call in this task that was denied or raised. ADK
+# still runs after-tool callbacks on the denial, or on the answer an error
+# callback gave in the tool's place; neither is a tool result.
+_NO_RESULT: ContextVar[Any] = ContextVar("agentegrity_adk_no_result", default=None)
 
 
 class GoogleADKAdapter(_BaseAdapter):
@@ -144,6 +146,10 @@ class GoogleADKAdapter(_BaseAdapter):
             if not adapter._plugin_handled(tool_context):
                 adapter._record_tool_result(tool, tool_response, tool_context)
 
+        def _on_tool_error(tool: Any, args: Any, tool_context: Any, error: BaseException) -> None:
+            if not adapter._plugin_handled(tool_context):
+                adapter._record_tool_failure(tool, error, tool_context)
+
         def _after_model(callback_context: Any, llm_response: Any) -> None:
             adapter._record_model_response(agent, llm_response)
 
@@ -157,6 +163,8 @@ class GoogleADKAdapter(_BaseAdapter):
             agent.before_tool_callback = _prepend(agent.before_tool_callback, _before_tool)
             agent.after_tool_callback = _prepend(
                 getattr(agent, "after_tool_callback", None), _after_tool)
+        if hasattr(agent, "on_tool_error_callback"):
+            agent.on_tool_error_callback = _prepend(agent.on_tool_error_callback, _on_tool_error)
         if hasattr(agent, "after_model_callback"):
             agent.after_model_callback = _prepend(agent.after_model_callback, _after_model)
 
@@ -169,16 +177,26 @@ class GoogleADKAdapter(_BaseAdapter):
         reason = await self._atool_call_denial(getattr(tool, "name", str(tool)), args)
         if reason is None:
             return None
-        _DENIED.set(tool_context)
+        _NO_RESULT.set(tool_context)
         return {"error": reason}
 
     def _record_tool_result(self, tool: Any, response: Any, tool_context: Any) -> None:
-        """Record a tool's result, unless it is the denial handed back for a call that never ran."""
-        if _DENIED.get() is tool_context:
+        """Record a tool's result, unless the call was denied or raised and so has none."""
+        if _NO_RESULT.get() is tool_context:
             return
         self._dispatch("post_tool_use", {
             "tool_name": getattr(tool, "name", str(tool)),
             "tool_response": str(response),
+        })
+
+    def _record_tool_failure(self, tool: Any, error: BaseException, tool_context: Any) -> None:
+        """Record a tool that raised. ADK also reports cancelled calls, which did not fail."""
+        if not isinstance(error, Exception):
+            return
+        _NO_RESULT.set(tool_context)
+        self._dispatch("post_tool_use_failure", {
+            "tool_name": getattr(tool, "name", str(tool)),
+            "error": str(error),
         })
 
     def _plugin_handled(self, tool_context: Any) -> bool:
@@ -198,7 +216,7 @@ class GoogleADKAdapter(_BaseAdapter):
         adapter = self
 
         class AgentegrityPlugin(BasePlugin):  # type: ignore[misc, unused-ignore]
-            """Gates tool calls for every agent and workflow tool node in the app."""
+            """Gates and records tool calls for every agent and workflow tool node in the app."""
 
             async def before_tool_callback(self, *, tool: Any, tool_args: dict[str, Any],
                                            tool_context: Any) -> dict[str, Any] | None:
@@ -209,6 +227,12 @@ class GoogleADKAdapter(_BaseAdapter):
                                           tool_context: Any, result: Any) -> None:
                 _PLUGIN_HANDLED.set((adapter, tool_context))
                 adapter._record_tool_result(tool, result, tool_context)
+                return None
+
+            async def on_tool_error_callback(self, *, tool: Any, tool_args: dict[str, Any],
+                                             tool_context: Any, error: Exception) -> None:
+                _PLUGIN_HANDLED.set((adapter, tool_context))
+                adapter._record_tool_failure(tool, error, tool_context)
                 return None
 
         return AgentegrityPlugin(name=PLUGIN_NAME)
