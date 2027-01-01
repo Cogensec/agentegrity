@@ -561,6 +561,7 @@ class AttestationChain:
         serialized before the field existed).
         """
         from agentegrity.core.decision import DecisionRecord
+        from agentegrity.core.ledger import InputRecord
 
         records: list[ChainedRecord] = []
         for d in dicts:
@@ -569,6 +570,8 @@ class AttestationChain:
                 records.append(AttestationRecord.from_dict(d))
             elif kind == "decision":
                 records.append(DecisionRecord.from_dict(d))
+            elif kind == "input":
+                records.append(InputRecord.from_dict(d))
             else:
                 raise ValueError(f"Unknown record_kind: {kind!r}")
         return cls.from_records(records)

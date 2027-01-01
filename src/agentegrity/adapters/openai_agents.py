@@ -211,7 +211,8 @@ class OpenAIAgentsAdapter(_BaseAdapter):
                 tool_name = getattr(tool, "name", str(tool))
                 await adapter.on_event(
                     "post_tool_use",
-                    {"tool_name": tool_name, "tool_response": str(result)},
+                    {"tool_name": tool_name, "tool_response": str(result),
+                     "tool_call_id": getattr(context, "tool_call_id", None)},
                 )
 
             async def on_handoff(

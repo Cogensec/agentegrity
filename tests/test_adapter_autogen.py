@@ -116,7 +116,7 @@ def test_execute_tool_success_maps_to_pre_and_post_tool_use() -> None:
         pass
 
     event_types = [e.event_type for e in adapter.events]
-    assert event_types == ["pre_tool_use", "post_tool_use"]
+    assert event_types == ["pre_tool_use", "input_recorded", "post_tool_use"]
     pre = next(e for e in adapter.events if e.event_type == "pre_tool_use")
     assert pre.data["tool_name"] == "search"
 
@@ -136,7 +136,7 @@ def test_execute_tool_failure_maps_to_post_tool_use_failure() -> None:
         span.set_status(Status(StatusCode.ERROR, "tool failed"))
 
     event_types = [e.event_type for e in adapter.events]
-    assert event_types == ["pre_tool_use", "post_tool_use_failure"]
+    assert event_types == ["pre_tool_use", "input_recorded", "post_tool_use_failure"]
     failure = adapter.events[-1]
     assert failure.data["tool_name"] == "broken"
     assert failure.data["error"] == "ValueError"
@@ -184,4 +184,5 @@ def test_instrument_set_global_false_does_not_touch_global_tracer_provider() -> 
         },
     ):
         pass
-    assert [e.event_type for e in adapter.events] == ["pre_tool_use", "post_tool_use"]
+    assert [e.event_type for e in adapter.events] == [
+        "pre_tool_use", "input_recorded", "post_tool_use"]

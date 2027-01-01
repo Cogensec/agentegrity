@@ -3,7 +3,7 @@ title: "Attestation and decision provenance"
 description: "What the attestation chain records, how records are hash-linked and signed, how to verify a chain against a pinned key, and how credential fingerprints ride along."
 ---
 
-Every evaluation appends an `AttestationRecord` to the adapter's `AttestationChain`, and every decision boundary appends a `DecisionRecord` before the action runs. Both kinds share one chain, each record points at the hash of the one before it, and with the `[crypto]` extra each record is signed with Ed25519. A verifier holding your public key can then check that no record was altered, reordered or forged.
+Every evaluation appends an `AttestationRecord` to the adapter's `AttestationChain`, every decision boundary appends a `DecisionRecord` before the action runs, and every untrusted input appends an `InputRecord` when it arrives. All three kinds share one chain, each record points at the hash of the one before it, and with the `[crypto]` extra each record is signed with Ed25519. A verifier holding your public key can then check that no record was altered, reordered or forged.
 
 ## What a chain holds
 
@@ -51,6 +51,34 @@ Framework adapters produce `minimal` records today: frameworks expose the candid
 
 Capture fails open. If building a decision record raises, the adapter logs a warning, emits a `capture_failure` event carrying the decision point and exception class, and lets the action proceed.
 
+### Input records (the taint ledger)
+
+An `InputRecord` describes one untrusted input: a tool output, a tool failure, a peer message, a shared-memory value or a broadcast. The user's prompt is trusted and gets no entry. If a compromise is found later, these entries show which input carried it and where in the run it arrived.
+
+| Field | Content |
+|---|---|
+| `channel` | `tool_output`, `tool_failure`, `peer_message`, `shared_memory` or `broadcast` |
+| `input_hash` | SHA-256 of the text the scanning layers read. The text itself is never stored |
+| `source` | The tool name, plus a hash of its arguments when the framework reports them with the result; or the `peer_id`; or the `writer_id` and `key` |
+| `position` | Ids that place the input in the run (see below). Empty when the framework exposes none |
+| `threats` | What a scan of this input alone found |
+
+| Framework | `position` |
+|---|---|
+| Claude Agent SDK, Claude Code | `tool_use_id` |
+| LangGraph, through `middleware()` or `tool_wrappers()` with a checkpointer | `tool_call_id`, the `checkpoint_id` saved just before the tool step, and `checkpoint_ns` inside a subgraph |
+| LangChain callbacks, OpenAI Agents | `tool_call_id` |
+| Google ADK | `tool_call_id`, `invocation_id` |
+
+Limits:
+
+- The arrival scan uses the built-in patterns only. Custom detectors and the LLM layers judge the whole context, so their findings stay on the evaluation and do not appear in an entry. An input the patterns miss still gets an entry, with empty `threats`.
+- Documents a retriever adds outside a tool call, and MCP tool definitions, do not get entries.
+- Broadcasts past the session's buffer limit are dropped and get no entry. Other inputs past the limit are still recorded.
+- The tool gateway, MCP boundary and host observer do not use an adapter, so inputs that arrive only through them are not recorded.
+
+Exporters receive each entry as an `input_recorded` event. Capture fails open, as it does for decisions.
+
 <Note>
 The chain is a record of what the agent did. Decision records carry tool arguments in full and short summaries of prompts and tool output, and the full chain is written wherever you save it. Treat a saved chain with the same care as the session's logs.
 </Note>
@@ -89,7 +117,7 @@ Hash linkage catches corruption and a missing record. It does not stop an attack
 
 ## Signing
 
-Install the extra, generate an Ed25519 key, and give it to the adapter. Every attestation and decision record is then signed over its canonical payload, link included.
+Install the extra, generate an Ed25519 key, and give it to the adapter. Every attestation, decision and input record is then signed over its canonical payload, link included.
 
 ```bash
 pip install "agentegrity[crypto]"

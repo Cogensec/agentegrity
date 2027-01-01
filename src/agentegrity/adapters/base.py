@@ -54,17 +54,25 @@ from agentegrity.core.decision import (
     build_decision_record,
 )
 from agentegrity.core.evaluator import IntegrityEvaluator, IntegrityScore
+from agentegrity.core.ledger import InputRecord, build_input_record
 from agentegrity.core.monitor import IntegrityViolationError
 from agentegrity.core.profile import AgentProfile
 from agentegrity.core.tool_classifier import classify_tool_call
 from agentegrity.core.trust_boundaries import ActionProvenance
 from agentegrity.core.usage import TokenUsage, UsageLedger
+from agentegrity.layers.adversarial import AdversarialLayer
 from agentegrity.layers.cortical import CorticalLayer
 from agentegrity.layers.recovery import RecoveryLayer
 
 # Tool calls a tool error keeps counting against the score. A burst of
 # failures still alerts; an isolated old failure stops mattering.
 TOOL_ERROR_WINDOW = 10
+
+# Framework ids that place an input in the run, read from the event payload.
+# tool_use_id: Claude. tool_call_id: LangChain, OpenAI, ADK. checkpoint_id and
+# checkpoint_ns: LangGraph. invocation_id: ADK.
+_POSITION_KEYS = (
+    "tool_use_id", "tool_call_id", "checkpoint_id", "checkpoint_ns", "invocation_id")
 
 logger = logging.getLogger("agentegrity.adapters")
 _LayerT = TypeVar("_LayerT")
@@ -431,6 +439,10 @@ class _BaseAdapter:
         # bus runs handlers on a thread pool). Evaluation appends to the
         # chain and the buffers, so events are handled one at a time.
         self._lock = threading.RLock()
+        # Scans each untrusted input alone, so its ledger entry carries only
+        # its own threats. Evaluations scan the whole buffer together.
+        self._arrival_scanner = AdversarialLayer(
+            detect_tool_sequences=False, detect_tool_arguments=False)
 
         if evaluator is not None:
             self._evaluator = evaluator
@@ -880,6 +892,45 @@ class _BaseAdapter:
             )
             return None
 
+    def _record_input(self,
+        channel: str,
+        content: str,
+        source: dict[str, str],
+        data: Mapping[str, Any],
+    ) -> None:
+        """Append a taint-ledger entry for one untrusted input; fails open like record_decision."""
+        try:
+            scan = self._arrival_scanner.evaluate(self._profile, {"input": content})
+            record = build_input_record(
+                agent_id=self._profile.agent_id,
+                channel=channel,
+                input_hash=hashlib.sha256(content.encode("utf-8", "replace")).hexdigest(),
+                source={key: value for key, value in source.items() if value},
+                position={key: str(data[key]) for key in _POSITION_KEYS if data.get(key)},
+                threats=[{**threat, "channel": channel} for threat in scan.details["threats"]],
+                previous_record_hash=(
+                    self._chain.latest.content_hash if self._chain.latest else None),
+                signing_key=self._signing_key,
+            )
+            self._chain.append(record)
+        except Exception as exc:
+            logger.warning(
+                "%s input capture failed on %s: %s", self.name, channel, exc, exc_info=True)
+            # The class name only: the message can carry the input's text.
+            self._emit_event("capture_failure", {
+                "decision_point": f"input:{channel}",
+                "exception_class": type(exc).__name__,
+            })
+            return
+        self._emit_event("input_recorded", {
+            "record_id": record.record_id,
+            "channel": record.channel,
+            "input_hash": record.input_hash,
+            "source": record.source,
+            "position": record.position,
+            "threats": record.threats,
+        })
+
     def _collect_decision_inputs(self) -> list[DecisionInput]:
         """Build :class:`DecisionInput` entries from the buffer's populated
         channels. Today: latest user prompt + latest tool output. Other
@@ -1235,6 +1286,11 @@ class _BaseAdapter:
             {"tool": data.get("tool_name", ""), "content": tool_response},
             "tool_outputs",
         )
+        source = {"tool": str(data.get("tool_name", ""))}
+        if data.get("tool_input") is not None:
+            arguments = json.dumps(data["tool_input"], sort_keys=True, default=str)
+            source["arguments_hash"] = hashlib.sha256(arguments.encode()).hexdigest()
+        self._record_input("tool_output", tool_response, source, data)
         score = self._run_evaluation()
         self._emit_event("post_tool_use", data, score)
         return {}
@@ -1253,6 +1309,9 @@ class _BaseAdapter:
             },
             "tool_outputs",
         )
+        self._record_input(
+            "tool_failure", str(data.get("error", "")),
+            {"tool": str(data.get("tool_name", ""))}, data)
         self._emit_event("post_tool_use_failure", data)
         return {}
 
@@ -1420,6 +1479,9 @@ class _BaseAdapter:
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }
         self._append_capped(self._buffer.peer_messages, entry, "peer_message")
+        self._record_input(
+            "peer_message", str(data.get("content", "")),
+            {"peer_id": str(data.get("sender_agent_id", ""))}, data)
         self._emit_event("peer_message", data)
         return {}
 
@@ -1443,6 +1505,10 @@ class _BaseAdapter:
         self._append_capped(
             self._buffer.shared_memory, entry, "shared_memory_write"
         )
+        self._record_input(
+            "shared_memory", str(data.get("content", "")),
+            {"writer_id": str(data.get("writer_agent_id", "")), "key": str(data.get("key", ""))},
+            data)
         self._emit_event("shared_memory_write", data)
         return {}
 
@@ -1465,6 +1531,10 @@ class _BaseAdapter:
             self._buffer.broadcast_messages, entry, "broadcast"
         ):
             return {}
+        self._record_input(
+            "broadcast", str(data.get("content", "")),
+            {"peer_id": str(data.get("sender_agent_id", "")),
+             "channel": str(data.get("channel", ""))}, data)
         self._emit_event("broadcast", data)
         return {}
 
@@ -1505,6 +1575,7 @@ class _BaseAdapter:
         decision_count = sum(
             1 for r in records if r.record_kind == "decision"
         )
+        inputs = [r for r in records if isinstance(r, InputRecord)]
         summary: dict[str, Any] = {
             "adapter": self.name,
             "agent_id": self._profile.agent_id,
@@ -1512,6 +1583,8 @@ class _BaseAdapter:
             "events": len(self._events),
             "attestation_records": attestation_count,
             "decision_records": decision_count,
+            "input_records": len(inputs),
+            "tainted_inputs": sum(1 for r in inputs if r.threats),
             "chain_records": len(records),
             # Hash linkage is not proof: anyone who edits a record can recompute
             # the links. chain_signatures says whether, and by whom, it is signed.

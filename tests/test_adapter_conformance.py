@@ -314,6 +314,7 @@ class TestAdapterConformance:
         )
         assert (
             summary["attestation_records"] + summary["decision_records"]
+            + summary["input_records"]
             == summary["chain_records"]
         )
         assert summary["chain_hash_linked"] is True

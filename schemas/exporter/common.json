@@ -145,6 +145,7 @@
             "pre_tool_use",
             "post_tool_use",
             "post_tool_use_failure",
+            "input_recorded",
             "user_prompt_submit",
             "stop",
             "subagent_start",
@@ -295,6 +296,16 @@
         },
         "usage": {
           "$ref": "#/$defs/SessionUsage"
+        },
+        "input_records": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Untrusted inputs recorded in the taint ledger."
+        },
+        "tainted_inputs": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Ledger entries whose own scan found threats."
         }
       },
       "additionalProperties": true
@@ -414,6 +425,56 @@
           "type": "object",
           "additionalProperties": {
             "$ref": "#/$defs/TokenUsage"
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "LedgerEntry": {
+      "type": "object",
+      "description": "Data of an input_recorded event: one untrusted input that entered the agent's context. Holds the input's SHA-256, never its content.",
+      "required": [
+        "record_id",
+        "channel",
+        "input_hash",
+        "source",
+        "position",
+        "threats"
+      ],
+      "properties": {
+        "record_id": {
+          "type": "string"
+        },
+        "channel": {
+          "type": "string",
+          "examples": [
+            "tool_output",
+            "tool_failure",
+            "peer_message",
+            "shared_memory",
+            "broadcast"
+          ]
+        },
+        "input_hash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "source": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "position": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "threats": {
+          "type": "array",
+          "items": {
+            "type": "object"
           }
         }
       },

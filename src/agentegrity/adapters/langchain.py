@@ -129,15 +129,30 @@ class LangChainAdapter(_BaseAdapter):
             adapter._wrapped_calls.add(call_id)
             return call_id
 
+        def _position(request: Any) -> dict[str, Any]:
+            """The call id, and the LangGraph checkpoint saved just before this tool step."""
+            position: dict[str, Any] = {"tool_call_id": request.tool_call.get("id")}
+            config = getattr(getattr(request, "runtime", None), "config", None) or {}
+            configurable = config.get("configurable") or {}
+            # Inside a step LangGraph clears checkpoint_id and keeps the ids in
+            # checkpoint_map, by namespace. The step's own namespace is the last segment.
+            namespace = str(configurable.get("checkpoint_ns") or "").rpartition("|")[0]
+            position["checkpoint_id"] = (
+                configurable.get("checkpoint_map") or {}).get(namespace)
+            position["checkpoint_ns"] = namespace
+            return {key: value for key, value in position.items() if value}
+
         def _finish(request: Any, call_id: str | None, result: Any, error: Any) -> None:
             """Record the tool's result, which the gate on the next call reads."""
             adapter._wrapped_calls.discard(call_id or "")
             name = request.tool_call.get("name", "")
             if error is not None:
-                adapter._dispatch("post_tool_use_failure", {"tool_name": name, "error": str(error)})
+                adapter._dispatch("post_tool_use_failure",
+                                  {"tool_name": name, "error": str(error), **_position(request)})
             elif isinstance(result, ToolMessage):
                 adapter._dispatch("post_tool_use",
-                                  {"tool_name": name, "tool_response": str(result.content)})
+                                  {"tool_name": name, "tool_response": str(result.content),
+                                   **_position(request)})
 
         def wrap_tool_call(request: Any, execute: Any) -> Any:
             call = request.tool_call
@@ -313,7 +328,8 @@ class LangChainAdapter(_BaseAdapter):
                     return
                 adapter._dispatch(
                     "post_tool_use",
-                    {"tool_name": kwargs.get("name", ""), "tool_response": str(output)},
+                    {"tool_name": kwargs.get("name", ""), "tool_response": str(output),
+                     "tool_call_id": getattr(output, "tool_call_id", None)},
                 )
 
             def on_tool_error(

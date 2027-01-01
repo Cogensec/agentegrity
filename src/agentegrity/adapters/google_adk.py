@@ -179,6 +179,8 @@ class GoogleADKAdapter(_BaseAdapter):
         self._dispatch("post_tool_use", {
             "tool_name": getattr(tool, "name", str(tool)),
             "tool_response": str(response),
+            "tool_call_id": getattr(tool_context, "function_call_id", None),
+            "invocation_id": getattr(tool_context, "invocation_id", None),
         })
 
     def _plugin_handled(self, tool_context: Any) -> bool:
