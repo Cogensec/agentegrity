@@ -4,6 +4,7 @@ fail if the adapter stops receiving ADK's callbacks or breaks the run."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from collections.abc import AsyncGenerator
 from typing import Any
 
@@ -60,9 +61,10 @@ def _adapter() -> tuple[GoogleADKAdapter, list[tuple[str, dict[str, Any]]]]:
     return adapter, seen
 
 
-def _run(agent: Any) -> str:
+def _run(target: Any) -> str:
     async def main() -> str:
-        runner = InMemoryRunner(agent=agent, app_name="app")
+        runner = (target if isinstance(target, InMemoryRunner)
+                  else InMemoryRunner(agent=target, app_name="app"))
         session = await runner.session_service.create_session(app_name="app", user_id="u")
         final = ""
         message = types.Content(role="user", parts=[types.Part(text="hi")])
@@ -157,3 +159,64 @@ def test_an_adapter_failure_does_not_break_the_run() -> None:
     adapter.instrument(alpha)
     adapter._dispatch = boom  # type: ignore[method-assign]
     assert _run(alpha) == "ok"
+
+
+def _charge(order: str) -> dict[str, str]:
+    """Charge an order. Order "bad" crashes."""
+    if order == "bad":
+        raise RuntimeError("gateway timeout")
+    return {"status": "charged"}
+
+
+def _recover(tool: Any, args: Any, tool_context: Any, error: Any) -> dict[str, str]:
+    return {"error": f"handled: {error}"}
+
+
+def _tool_events(adapter: GoogleADKAdapter) -> list[tuple[str, dict[str, Any]]]:
+    """The recorded tool events; ``pre_tool_use`` comes from the gate, not ``_dispatch``."""
+    return [(e.event_type, e.data) for e in adapter.events if "tool_use" in e.event_type]
+
+
+@pytest.mark.parametrize("through_runner", [False, True], ids=["agent", "runner"])
+@pytest.mark.parametrize("as_list", [False, True], ids=["one callback", "callback list"])
+def test_a_recovered_tool_crash_is_one_failure_and_no_result(through_runner: bool,
+                                                            as_list: bool) -> None:
+    alpha = LlmAgent(name="alpha", tools=[_charge],
+                     on_tool_error_callback=[_recover] if as_list else _recover,
+                     model=_model(_call("_charge", {"order": "bad"}),
+                                  _call("_charge", {"order": "good"}), _text("done")))
+    adapter, _ = _adapter()
+    target = InMemoryRunner(agent=alpha, app_name="app") if through_runner else alpha
+    assert _run(adapter.instrument(target)) == "done"
+    assert _tool_events(adapter) == [
+        ("pre_tool_use", {"tool_name": "_charge", "tool_input": {"order": "bad"}}),
+        ("post_tool_use_failure", {"tool_name": "_charge", "error": "gateway timeout"}),
+        ("pre_tool_use", {"tool_name": "_charge", "tool_input": {"order": "good"}}),
+        ("post_tool_use", {"tool_name": "_charge", "tool_response": "{'status': 'charged'}"}),
+    ]
+
+
+@pytest.mark.parametrize("through_runner", [False, True], ids=["agent", "runner"])
+def test_an_unhandled_tool_crash_is_reported_and_still_raises(through_runner: bool) -> None:
+    alpha = LlmAgent(name="alpha", tools=[_charge],
+                     model=_model(_call("_charge", {"order": "bad"})))
+    adapter, _ = _adapter()
+    target = InMemoryRunner(agent=alpha, app_name="app") if through_runner else alpha
+    with pytest.raises(RuntimeError, match="gateway timeout"):
+        _run(adapter.instrument(target))
+    assert [e for e, _ in _tool_events(adapter)] == ["pre_tool_use", "post_tool_use_failure"]
+
+
+@pytest.mark.parametrize("through_runner", [False, True], ids=["agent", "runner"])
+def test_a_cancelled_tool_call_is_not_a_failure(through_runner: bool) -> None:
+    async def interrupted() -> None:
+        """Cancelled while it runs."""
+        raise asyncio.CancelledError
+
+    alpha = LlmAgent(name="alpha", tools=[interrupted],
+                     model=_model(_call("interrupted", {})))
+    adapter, _ = _adapter()
+    target = InMemoryRunner(agent=alpha, app_name="app") if through_runner else alpha
+    with contextlib.suppress(asyncio.CancelledError):  # newer ADK releases absorb it
+        _run(adapter.instrument(target))
+    assert [e for e, _ in _tool_events(adapter)] == ["pre_tool_use"]

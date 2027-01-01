@@ -10,6 +10,18 @@ describes proposed integrations, not guarantees of shipped support.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The Google ADK adapters never reported a failed tool call.** In Python, a tool that
+  raised sent no event, or, when an `on_tool_error_callback` recovered the run,
+  a `post_tool_use` carrying the recovery answer, so the crash read as a
+  success. A tool that raises is now one `post_tool_use_failure`, from an agent,
+  a `Runner` or an `App`. Error callbacks you set still run and still decide
+  what the model sees. Cancelled calls are not failures. In TypeScript,
+  `@agentegrity/google-adk` sent `post_tool_use` with ADK's `{ error }`
+  response; a tool that throws is now `post_tool_use_failure`, even when an ADK
+  plugin recovers the call.
+
 ## [0.14.1] - 2026-12-19
 
 The code of v0.14.0, republished with corrected documentation.

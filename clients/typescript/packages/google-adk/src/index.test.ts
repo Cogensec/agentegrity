@@ -4,7 +4,7 @@
  */
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { BaseLlm, FunctionTool, InMemoryRunner, LlmAgent, type LlmRequest, type LlmResponse } from "@google/adk";
+import { BaseLlm, BasePlugin, FunctionTool, InMemoryRunner, LlmAgent, type LlmRequest, type LlmResponse } from "@google/adk";
 import type { FrameworkEvent } from "@agentegrity/client";
 import { instrument, registerExporter, report, reset } from "./index.js";
 
@@ -37,8 +37,8 @@ const ping = new FunctionTool({
   execute: async (args: unknown) => ({ pong: (args as { host: string }).host }),
 });
 
-async function run(agent: LlmAgent): Promise<void> {
-  const runner = new InMemoryRunner({ agent, appName: "app" });
+async function run(agent: LlmAgent, plugins: BasePlugin[] = []): Promise<void> {
+  const runner = new InMemoryRunner({ agent, appName: "app", plugins });
   const session = await runner.sessionService.createSession({ appName: "app", userId: "u" });
   for await (const _ of runner.runAsync({
     userId: "u",
@@ -171,6 +171,81 @@ test("exporter errors are swallowed", async () => {
   const agent = new LlmAgent({ name: "alpha", model: new ScriptedLlm([[text("hi")]]) });
   instrument(agent);
   await run(agent);
+});
+
+const charge = () => new FunctionTool({
+  name: "charge",
+  description: "charge",
+  execute: async (args: unknown) => {
+    if ((args as { order: string }).order === "bad") throw new Error("gateway timeout");
+    return { status: "charged" };
+  },
+});
+
+const chargeTwice = () => new ScriptedLlm([
+  [fn("charge", { order: "bad" })],
+  [fn("charge", { order: "good" })],
+  [text("done")],
+]);
+
+const FAILED_THEN_CHARGED = [
+  ["pre_tool_use", { tool_name: "charge", tool_input: { order: "bad" } }],
+  ["post_tool_use_failure", { tool_name: "charge", error: "Error in tool 'charge': gateway timeout" }],
+  ["pre_tool_use", { tool_name: "charge", tool_input: { order: "good" } }],
+  ["post_tool_use", { tool_name: "charge", tool_response: { status: "charged" } }],
+];
+
+const toolEvents = (seen: FrameworkEvent[]) =>
+  seen.filter((e) => e.event_type.includes("tool_use")).map((e) => [e.event_type, e.data]);
+
+test("a crashed tool is one failure and no result", async () => {
+  const seen = events();
+  const answers: unknown[] = [];
+  const agent = new LlmAgent({
+    name: "alpha",
+    model: chargeTwice(),
+    tools: [charge()],
+    afterToolCallback: async ({ response }) => {
+      answers.push(response);
+      return undefined;
+    },
+  });
+  instrument(agent);
+  await run(agent);
+  assert.deepEqual(toolEvents(seen), FAILED_THEN_CHARGED);
+  assert.deepEqual(answers, [{ error: "Error in tool 'charge': gateway timeout" }, { status: "charged" }]);
+});
+
+test("a crash another plugin recovers is still a failure", async () => {
+  class Recover extends BasePlugin {
+    override async onToolErrorCallback(): Promise<Record<string, unknown>> {
+      return { status: "queued" };
+    }
+  }
+  const seen = events();
+  const agent = new LlmAgent({ name: "alpha", model: chargeTwice(), tools: [charge()] });
+  instrument(agent);
+  await run(agent, [new Recover("recover")]);
+  assert.deepEqual(toolEvents(seen), FAILED_THEN_CHARGED);
+});
+
+test("a tool shared by two agents reports each crash once", async () => {
+  const seen = events();
+  const shared = charge();
+  for (const name of ["alpha", "beta"]) {
+    const agent = new LlmAgent({ name, model: chargeTwice(), tools: [shared] });
+    instrument(agent);
+    await run(agent);
+  }
+  assert.deepEqual(toolEvents(seen), [...FAILED_THEN_CHARGED, ...FAILED_THEN_CHARGED]);
+});
+
+test("a frozen tool still runs", async () => {
+  const seen = events();
+  const agent = new LlmAgent({ name: "alpha", model: chargeTwice(), tools: [Object.freeze(charge())] });
+  instrument(agent);
+  await run(agent);
+  assert.equal(seen.at(-1)!.event_type, "stop");
 });
 
 test("report() empty before instrument", async () => {

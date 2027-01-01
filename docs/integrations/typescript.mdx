@@ -154,7 +154,7 @@ await close();
 console.log(await report());
 ```
 
-`instrument(agent)` adds callbacks to the agent and every agent reachable through `subAgents` or an agent tool, ahead of callbacks already set, and returns a function that ends the session. The callbacks return nothing, so your callbacks still run and decide. `beforeAgentCallback` becomes `user_prompt_submit` on the instrumented agent and `subagent_start` on others, `afterAgentCallback` becomes `stop` or `subagent_stop`, and the tool callbacks become the tool events. Instrumenting an agent again is a no-op.
+`instrument(agent)` adds callbacks to the agent and every agent reachable through `subAgents` or an agent tool, ahead of callbacks already set, and returns a function that ends the session. The callbacks return nothing, so your callbacks still run and decide. `beforeAgentCallback` becomes `user_prompt_submit` on the instrumented agent and `subagent_start` on others, `afterAgentCallback` becomes `stop` or `subagent_stop`, and the tool callbacks become the tool events. A tool that throws becomes `post_tool_use_failure`, even when a plugin recovers the call; live streaming tools are the exception, and their errors are reported as `post_tool_use`. Instrumenting an agent again is a no-op.
 
 A workflow agent with sub-agents declares a `HIERARCHICAL_DAG`. Usage comes from `afterModelCallback`, final responses only; live (bidirectional) mode runs no model callbacks, so its usage is not seen.
 
